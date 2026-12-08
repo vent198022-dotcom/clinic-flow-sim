@@ -20,13 +20,13 @@ button{font-family:inherit;cursor:pointer;border:0;background:none;color:inherit
 #brand h1{margin:0;font-size:22px;letter-spacing:2px}
 #brand .tag{font-size:12.5px;color:var(--sub);margin-top:3px}
 #brand .live{display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--ok);margin-right:5px;box-shadow:0 0 0 3px rgba(47,168,108,.2)}
-#stats{left:50%;transform:translateX(-62%);top:12px;padding:10px 12px 10px 18px;display:flex;align-items:center;gap:2px;transition:transform .35s}
+#stats{left:50%;transform:translateX(-62%);top:14px;padding:6px 8px 6px 12px;display:flex;align-items:center;gap:0;border-radius:18px;white-space:nowrap;transition:transform .35s}
 body.sideClosed #stats{transform:translateX(-50%)}
-.stat{min-width:76px;text-align:center;padding:0 6px}
-.stat b{display:block;font-size:21px;font-variant-numeric:tabular-nums}
-.stat span{font-size:11.5px;color:var(--sub)}
-#bottleneckBox{margin-left:8px;background:#fff1e6;border-radius:14px;padding:8px 14px;font-size:12px;color:#9a5a2a;min-width:180px}
-#bottleneckBox b{display:block;color:var(--orange);font-size:14.5px;margin-top:2px}
+.stat{text-align:center;padding:0 9px;line-height:1.25}
+.stat b{display:block;font-size:18px;font-variant-numeric:tabular-nums}
+.stat span{font-size:11px;color:var(--sub);white-space:nowrap}
+#bottleneckBox{margin-left:6px;background:#fff1e6;border-radius:12px;padding:5px 11px;font-size:11px;color:#9a5a2a;white-space:nowrap;line-height:1.3}
+#bottleneckBox b{display:block;color:var(--orange);font-size:13px;margin-top:1px}
 #side{right:16px;top:12px;bottom:96px;width:420px;display:flex;flex-direction:column;overflow:hidden;transition:transform .35s ease, opacity .35s}
 body.sideClosed #side{transform:translateX(calc(100% + 30px));opacity:0;pointer-events:none}
 #sideToggle{position:fixed;top:26px;right:436px;z-index:6;height:46px;padding:0 10px 0 12px;border-radius:14px 0 0 14px;background:var(--dark);color:#fff;font-weight:700;font-size:15px;box-shadow:-4px 4px 14px rgba(20,70,80,.2);transition:right .35s}
@@ -95,6 +95,49 @@ table.cat input:focus{outline:2px solid #9fd3d8}
 .kpi span{font-size:12px;color:var(--sub)}
 .kpi em{font-style:normal;font-size:12px;font-weight:700}
 .up{color:var(--bad)}.down{color:var(--ok)}
+.monly{display:none!important}
+#moreMenu{display:none}
+#speedSel{padding:8px 6px;border-radius:12px;border:1px solid var(--line);background:#fff;font-family:inherit;font-size:14px;font-weight:700;color:#3a4a57}
+/* ===================== 手機版（寬度 760px 以下） ===================== */
+@media (max-width:760px){
+  .monly{display:inline-flex!important} .dhide,.mhide{display:none!important}
+  #brand{left:8px;top:8px;padding:6px 12px 6px 8px;gap:8px;border-radius:16px}
+  #brand .logo{width:32px;height:32px;border-radius:10px;font-size:17px}
+  #brand h1{font-size:15px;letter-spacing:1px}
+  #brand .tag{font-size:10.5px;margin-top:1px}
+  #stats{left:8px!important;right:8px;top:58px;transform:none!important;padding:6px 8px;border-radius:16px;gap:0}
+  .stat{flex:1;min-width:0!important;padding:0 2px}
+  .stat b{font-size:16px!important}
+  .stat span{font-size:10px;white-space:nowrap}
+  #bottleneckBox{flex:1.6;margin-left:4px;padding:5px 8px;font-size:10px;border-radius:10px}
+  #bottleneckBox b{font-size:12px}
+  #side{left:0;right:0;top:auto;bottom:0;width:auto;height:74vh;border-radius:22px 22px 0 0;z-index:8}
+  body.sideClosed #side{transform:translateY(105%)}
+  .tabs button{padding:9px 0;font-size:14px}
+  .body{padding:4px 10px 24px}
+  .card{padding:10px 10px}
+  .row{grid-template-columns:84px 1fr 58px}
+  table.cat{display:block;overflow-x:auto}
+  #sideToggle{top:auto;right:10px;bottom:calc(74vh + 8px);z-index:9;height:40px;border-radius:12px;font-size:14px}
+  body.sideClosed #sideToggle{right:10px;bottom:78px}
+  #clockbar{left:8px;right:8px;bottom:8px;padding:5px;justify-content:space-between;border-radius:16px}
+  #clock{padding:8px 11px;font-size:15px}
+  .tb{padding:8px 10px}
+  #moreBtn{font-size:20px;font-weight:800;padding:4px 14px}
+  #togglebar{display:none}
+  #moreMenu.open{display:flex;flex-direction:column;position:fixed;right:8px;bottom:70px;padding:6px;gap:2px;z-index:9;border-radius:16px}
+  #moreMenu .tb{text-align:left;padding:10px 14px;font-size:14.5px}
+  #moreMenu .tb.on{background:var(--dark);color:#fff}
+  #camhint{bottom:70px;left:8px;font-size:11px}
+  #butler{left:8px;right:8px;width:auto;top:118px;bottom:auto;height:auto;padding:8px 12px;opacity:0;transform:translateY(-8px);pointer-events:none;transition:opacity .3s,transform .3s;z-index:7}
+  #butler.show{opacity:1;transform:none}
+  #butler .face{width:32px;height:32px;font-size:11px}
+  #butler .msg{white-space:normal;max-width:none;font-size:13px}
+  #modal .box{padding:18px 14px;border-radius:18px;max-height:88vh}
+  .kpis{grid-template-columns:repeat(2,1fr);gap:8px}
+  .kpi b{font-size:19px}
+  #modal table{display:block;overflow-x:auto;white-space:nowrap}
+}
 </style>
 </head>
 <body>
@@ -110,12 +153,12 @@ table.cat input:focus{outline:2px solid #9fd3d8}
 
 <div class="panel" id="stats">
   <div class="stat"><b id="sIn">0</b><span>院內人數</span></div>
-  <div class="stat"><b id="sArea">0</b><span>候診區 / 座位</span></div>
-  <div class="stat"><b id="sDil">0</b><span>散瞳等待中</span></div>
-  <div class="stat"><b id="sDone">0</b><span>已離院</span></div>
-  <div class="stat"><b id="sAvg">–</b><span>平均停留(分)</span></div>
-  <div class="stat"><b id="sP90">–</b><span>P90 停留(分)</span></div>
-  <div class="stat"><b id="sLong">0</b><span>最久等叫號(分)</span></div>
+  <div class="stat mhide"><b id="sArea">0</b><span>候診/座位</span></div>
+  <div class="stat mhide"><b id="sDil">0</b><span>散瞳中</span></div>
+  <div class="stat mhide"><b id="sDone">0</b><span>已離院</span></div>
+  <div class="stat"><b id="sAvg">–</b><span>平均停留·分</span></div>
+  <div class="stat mhide"><b id="sP90">–</b><span>P90停留·分</span></div>
+  <div class="stat"><b id="sLong">0</b><span>最久等叫號·分</span></div>
   <div id="bottleneckBox">門診 <span id="sSession">08:30–11:30</span><b id="sBneck">瓶頸：–</b></div>
 </div>
 
@@ -136,13 +179,24 @@ table.cat input:focus{outline:2px solid #9fd3d8}
 <div class="panel" id="clockbar">
   <div id="clock"><i></i><span id="clockTxt">08:30</span></div>
   <button class="tb" id="playBtn">⏸ 暫停</button>
-  <div class="sep"></div>
-  <span style="font-size:12px;color:var(--sub);margin:0 3px">速度</span>
-  <div id="speeds" style="display:flex;gap:1px"></div>
-  <div class="sep"></div>
-  <button class="tb" id="ffBtn" title="立刻算完本診">⏩ 跑完</button>
-  <button class="tb" id="rerunBtn" title="同一批病人、目前參數重跑">↺ 重跑</button>
-  <button class="tb" id="newDayBtn" title="換一批病人">🎲 新的一天</button>
+  <div class="sep dhide"></div>
+  <span class="dhide" style="font-size:12px;color:var(--sub);margin:0 3px">速度</span>
+  <div id="speeds" class="dhide" style="display:flex;gap:1px"></div>
+  <select id="speedSel" class="monly" title="速度"></select>
+  <div class="sep dhide"></div>
+  <button class="tb dhide" id="ffBtn" title="立刻算完本診">⏩ 跑完</button>
+  <button class="tb dhide" id="rerunBtn" title="同一批病人、目前參數重跑">↺ 重跑</button>
+  <button class="tb dhide" id="newDayBtn" title="換一批病人">🎲 新的一天</button>
+  <button class="tb monly" id="moreBtn" title="更多功能">⋯</button>
+</div>
+<div class="panel" id="moreMenu">
+  <button class="tb" data-proxy="ffBtn">⏩ 跑完本診</button>
+  <button class="tb" data-proxy="rerunBtn">↺ 同一批病人重跑</button>
+  <button class="tb" data-proxy="newDayBtn">🎲 新的一天</button>
+  <button class="tb" data-proxy="tagBtn">🏷 號碼牌</button>
+  <button class="tb" data-proxy="trailBtn">👣 足跡線</button>
+  <button class="tb" data-proxy="birdBtn">🛰 鳥瞰</button>
+  <button class="tb" data-proxy="resetCamBtn">🎯 重設視角</button>
 </div>
 
 <div class="panel" id="togglebar">
@@ -848,12 +902,15 @@ const alertFlags={};
    ===================================================================== */
 const cv=document.getElementById('map'), ctx=cv.getContext('2d');
 let W,H,DPR, sideOpen=true, sideK=1;
-const CAM0={tx:0,tz:0.3,yaw:0,pitch:0.92,dist:57};
+const isMobile=()=>matchMedia('(max-width:760px)').matches;
+const CAM_DESK={tx:0,tz:0.3,yaw:0,pitch:0.92,dist:57}, CAM_MOB={tx:0,tz:0.5,yaw:0,pitch:1.08,dist:44};
+const camHome=()=>isMobile()?CAM_MOB:CAM_DESK;
+const CAM0=camHome();
 const cam={...CAM0};
 let cyw,syw,cpt,spt,FOC,CX,CY,CW;
 function camSetup(){
   cyw=Math.cos(cam.yaw); syw=Math.sin(cam.yaw); cpt=Math.cos(cam.pitch); spt=Math.sin(cam.pitch);
-  const mapW=W>1000?W-450*sideK:W; CX=mapW/2+8; CY=H*0.55; FOC=Math.min(mapW*1.1,H*1.85);
+  const mapW=W>1000?W-450*sideK:W; CX=mapW/2+(W>760?8:0); CY=H*(W>760?0.55:0.56); FOC=Math.min(mapW*1.1,H*1.85);
   CW=[cam.tx+cam.dist*cpt*syw, cam.dist*spt, cam.tz+cam.dist*cpt*cyw];
 }
 function proj(x,y,z){
@@ -1153,15 +1210,16 @@ function visible(f){return f.n[0]*(CW[0]-f.c[0])+f.n[1]*(CW[1]-f.c[1])+f.n[2]*(C
 let mouse=null, hoverAny=false;
 const isHover=r=>mouse&&mouse.x>=r.x0&&mouse.x<=r.x1&&mouse.y>=r.y0&&mouse.y<=r.y1;
 function label(x,y,title,en,color){
-  ctx.font='700 15px "Noto Sans TC","Microsoft JhengHei",sans-serif';
-  const w=Math.max(ctx.measureText(title).width+26,90), h=en?40:28, r={x0:x-w/2,y0:y-h,x1:x+w/2,y1:y};
+  const small=W<=760; if(small) en=null;        // 手機：標籤縮小、不顯示英文副標，避免互相重疊
+  ctx.font=`700 ${small?11.5:15}px "Noto Sans TC","Microsoft JhengHei",sans-serif`;
+  const w=Math.max(ctx.measureText(title).width+(small?14:26),small?46:90), h=en?40:(small?21:28), r={x0:x-w/2,y0:y-h,x1:x+w/2,y1:y};
   const hv=isHover(r); if(hv) hoverAny=true;
   ctx.fillStyle='rgba(0,0,0,.12)'; rr(x-w/2,y-h+4,w,h,12); ctx.fill();
   ctx.fillStyle=hv?shade(color,0.88):color; rr(x-w/2,y-h,w,h,12); ctx.fill();
   if(hv){ctx.strokeStyle='#ffffff';ctx.lineWidth=2;ctx.stroke()}
   label.last={...r,hv};
   ctx.fillStyle='#fff'; ctx.textAlign='center'; ctx.textBaseline='middle';
-  ctx.fillText(title,x,y-h+(en?15:14));
+  ctx.fillText(title,x,en?y-h+15:y-h/2+0.5);
   if(en){ctx.font='700 9px sans-serif'; ctx.fillText(en.split('').join(String.fromCharCode(8202)),x,y-h+31)}
   return hv;
 }
@@ -1336,6 +1394,9 @@ function draw(dt){
 /* ---------- 視角操作 ---------- */
 const ptrs=new Map(); let pinch0=null;
 cv.addEventListener('contextmenu',e=>e.preventDefault());
+let tap0=null;   // 觸控「點一下」偵測：沒移動、時間短＝點擊，用來顯示區域資訊卡
+cv.addEventListener('pointerdown',e=>{tap0={x:e.clientX,y:e.clientY,t:performance.now(),type:e.pointerType};});
+cv.addEventListener('pointerup',e=>{ if(tap0&&tap0.type!=='mouse'&&Math.hypot(e.clientX-tap0.x,e.clientY-tap0.y)<10&&performance.now()-tap0.t<450) mouse={x:e.clientX,y:e.clientY}; tap0=null; });
 cv.addEventListener('pointerdown',e=>{cv.setPointerCapture(e.pointerId);ptrs.set(e.pointerId,{x:e.clientX,y:e.clientY,b:e.button,s:e.shiftKey});cv.classList.add('drag');
   if(ptrs.size===2){const [a,b]=[...ptrs.values()];pinch0={d:Math.hypot(a.x-b.x,a.y-b.y),dist:cam.dist}}});
 cv.addEventListener('pointermove',e=>{
@@ -1360,15 +1421,33 @@ function flyTo(t){camAnim={from:{...cam},to:t,k:0}}
 function camStep(dt){ if(!camAnim) return; camAnim.k=Math.min(1,camAnim.k+dt*2.2); const e=1-Math.pow(1-camAnim.k,3);
   for(const key in camAnim.to) cam[key]=camAnim.from[key]+(camAnim.to[key]-camAnim.from[key])*e; if(camAnim.k>=1)camAnim=null }
 document.getElementById('birdBtn').onclick=()=>flyTo({tx:0,tz:0,yaw:Math.round(cam.yaw/(2*Math.PI))*2*Math.PI,pitch:1.48,dist:52});
-document.getElementById('resetCamBtn').onclick=()=>flyTo({...CAM0,yaw:Math.round(cam.yaw/(2*Math.PI))*2*Math.PI});
+document.getElementById('resetCamBtn').onclick=()=>flyTo({...camHome(),yaw:Math.round(cam.yaw/(2*Math.PI))*2*Math.PI});
 const sideToggle=document.getElementById('sideToggle');
-sideToggle.onclick=()=>{sideOpen=!sideOpen;document.body.classList.toggle('sideClosed',!sideOpen);sideToggle.textContent=sideOpen?'›':'‹ 參數'};
+function syncSide(){document.body.classList.toggle('sideClosed',!sideOpen);sideToggle.textContent=isMobile()?(sideOpen?'✕ 收起':'⚙ 參數'):(sideOpen?'›':'‹ 參數')}
+sideToggle.onclick=()=>{sideOpen=!sideOpen;syncSide();closeMore()};
+if(isMobile()){sideOpen=false;sideK=0}                       // 手機：參數面板預設收起
+syncSide();
+addEventListener('resize',syncSide);
+/* 手機：「⋯」選單（代按原本的按鈕）、速度下拉 */
+const moreMenu=document.getElementById('moreMenu');
+function closeMore(){moreMenu.classList.remove('open')}
+document.getElementById('moreBtn').onclick=e=>{e.stopPropagation();
+  moreMenu.querySelectorAll('[data-proxy]').forEach(b=>{const t=document.getElementById(b.dataset.proxy);b.classList.toggle('on',t.classList.contains('on'))});
+  moreMenu.classList.toggle('open')};
+moreMenu.onclick=e=>{const b=e.target.closest('[data-proxy]'); if(!b) return; document.getElementById(b.dataset.proxy).click(); closeMore()};
+document.addEventListener('pointerdown',e=>{if(!moreMenu.contains(e.target)&&e.target.id!=='moreBtn')closeMore()});
+/* 操作提示依裝置 */
+if(matchMedia('(pointer:coarse)').matches) document.getElementById('camhint').textContent='👆 單指拖曳＝旋轉　雙指＝縮放／平移　點區域名稱看資訊';
 
 /* =====================================================================
    HUD
    ===================================================================== */
 const fmtClock=m=>{const t=Math.floor(cfg.open+m);return String(Math.floor(t/60)%24).padStart(2,'0')+':'+String(t%60).padStart(2,'0')};
-function say(msg){document.getElementById('butlerMsg').textContent=fmtClock(sim.t)+'・'+msg}
+let butlerTimer=null;
+function say(msg){
+  document.getElementById('butlerMsg').textContent=fmtClock(sim.t)+'・'+msg;
+  if(isMobile()){const b=document.getElementById('butler'); b.classList.add('show'); clearTimeout(butlerTimer); butlerTimer=setTimeout(()=>b.classList.remove('show'),4000);}   // 手機：短暫浮現
+}
 function hud(){
   const sm=sim.summary(), a=sim.areaCount();
   document.getElementById('clockTxt').textContent=fmtClock(sim.t);
@@ -1547,7 +1626,10 @@ const playBtn=document.getElementById('playBtn');
 playBtn.onclick=()=>{playing=!playing; playBtn.textContent=playing?'⏸ 暫停':'▶ 播放'};
 const SPEEDS=[0.1,0.25,0.5,1,2,5,10,20];
 document.getElementById('speeds').innerHTML=SPEEDS.map(s=>`<button class="tb ${s===speed?'on':''}" data-s="${s}">${s}×</button>`).join('');
-document.getElementById('speeds').onclick=e=>{const s=e.target.dataset.s; if(!s)return; speed=+s;
+const speedSel=document.getElementById('speedSel');
+speedSel.innerHTML=SPEEDS.map(s=>`<option value="${s}" ${s===speed?'selected':''}>${s}×</option>`).join('');
+speedSel.onchange=()=>{speed=+speedSel.value;document.querySelectorAll('#speeds button').forEach(b=>b.classList.toggle('on',+b.dataset.s===speed))};
+document.getElementById('speeds').onclick=e=>{const s=e.target.dataset.s; if(!s)return; speed=+s; speedSel.value=s;
   document.querySelectorAll('#speeds button').forEach(b=>b.classList.toggle('on',+b.dataset.s===speed));};
 document.getElementById('tagBtn').onclick=e=>{showTags=!showTags;e.target.classList.toggle('on',showTags)};
 document.getElementById('trailBtn').onclick=e=>{showTrail=!showTrail;e.target.classList.toggle('on',showTrail)};
