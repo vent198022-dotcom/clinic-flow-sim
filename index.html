@@ -521,8 +521,28 @@ class Sim{
     this.nurseBusy+=nb*dt; this.nurseAvailT+=Math.max(this.availNurse(),nb)*dt;
     let ob=0; [...this.opts,...this.helpers].forEach(w=>{ if(isFree(w)) return; if(w.role==='opt') ob++; if(w.state==='svc') this.optWork+=dt; else this.optWalk+=dt; });
     this.optBusy+=ob*dt; this.optAvailT+=Math.max(this.availOpt(),ob)*dt; this.helpT+=this.helpers.length*dt; this.courierT+=this.couriers.length*dt;
+    this.staffTick(dt);
     for(const p of this.active){ const b=TB_OF[p.state]; if(b){ p.tb[b]+=dt; if(b==='wait'&&p.at!=null) p.tbSt[p.at]=(p.tbSt[p.at]||0)+dt; } }
     this.t=nt;
+  }
+  /* 工作人員時間拆解：執行服務／在旁陪同／走路拿送病歷／等病人／講電話／空檔 */
+  staffTick(dt){
+    const add=(o,k,f='tb')=>{const t=o[f]||(o[f]={}); t[k]=(t[k]||0)+dt;};
+    const wc=w=>w.state==='svc'?'svc':w.state==='stand'?'stand':(w.state==='aiWait'||w.state==='reserved')?'wait':w.state==='idle'?'idle':'walk';
+    this.nurses.slice(0,this.nurseCount()).forEach(n=>add(n,wc(n)));
+    this.opts.slice(0,this.optCount()).forEach(n=>add(n,wc(n)));
+    if(this.mode!=='nurse') this.asst.slice(0,this.cfg.assist).forEach(a=>add(a,a.state==='idle'?'idle':'walk'));
+    this.cfg.stations.forEach((s,i)=>{ const us=this.st[i].units;
+      if(s.type==='doc'){ for(let j=0;j<s.servers;j++){ const d=us[j]; if(!d) continue;
+        add(d,d.state==='serve'?'svc':(d.state==='enter'||d.next)?'wait':'idle'); add(d,d.state==='serve'?'svc':'idle','ftb'); } return; }
+      if(!(s.key==='reg'||s.key==='pha'||(this.mode!=='nurse'&&(s.key==='test'||s.key==='drop')))) return;   // 模式一的特檢、點藥由護理師做，這裡只是儀器
+      for(let j=0;j<s.servers;j++){ const u=us[j]; if(!u) continue; let k;
+        if(u.call) k='phone';
+        else if(u.away){ const w=[...this.helpers,...this.couriers].find(h=>h.regJ===j); k=w?wc(w):'walk'; if(k==='idle') k='wait'; }
+        else if(u.p) k=u.p.state==='serve'?'svc':'wait';
+        else k='idle';
+        add(u,k); }
+    });
   }
   advance(T){ for(let g=0; g<200000; g++){const nt=this.nextTime(); if(nt>T) break; this.integrate(nt); this.process();} this.integrate(T); }
   runAll(){ for(let g=0; g<4000000; g++){const nt=this.nextTime(); if(!isFinite(nt)) break; this.integrate(nt); this.process();} }
@@ -2181,6 +2201,54 @@ function drawChart(){
 const ASST_WORD={idle:'待命',toChart:'去拿病歷',toRoom:'送病歷給醫師',toPat:'去候診區叫人',escort:'帶病人進診間',toRoomRet:'去收病歷',toChartRet:'送病歷回櫃台'};
 const OPT_WORD={idle:'待命',toChart:'拿病歷',toPat:'去叫病人',escort:'帶病人',exam:'驗光中',escExam:'幫白內障病人驗光',reserved:'等護理師帶人來',return:'還病歷',home:'回驗光室',backDesk:'回櫃台'};
 const NURSE_WORD={idle:'待命',toChart:'拿病歷',toPat:'去接病人',escort:'陪病人走',svc:'親自執行中',stand:'在旁陪同',collect:'去診間收病歷',retChart:'送病歷回櫃台'};
+const ST_META={svc:{name:'執行服務',color:'#5b8ff0',note:'驗光、檢查、看診、掛號、給藥、衛教等真正在服務病人'},
+  stand:{name:'在旁陪同',color:'#8f6ae8',note:'陪同護理師站在旁邊等病人做完驗光或特檢'},
+  walk:{name:'走路／拿送病歷',color:'#e8962a',note:'拿病歷、去候診區接病人、帶路、送病歷、櫃台出去支援'},
+  wait:{name:'等病人',color:'#f2c14e',note:'叫號後等病人走過來、醫師等下一位進診間、等 IOP 空出來'},
+  phone:{name:'講電話',color:'#3fb0a8',note:'櫃台接電話'},
+  idle:{name:'空檔',color:'#c9d2d9',note:'沒有工作可做'}};
+const ST_KEYS=Object.keys(ST_META);
+function staffRoster(){
+  const R=[], S=sim, c=cfg, m1=S.mode==='nurse', I=k=>c.stations.findIndex(s=>s.key===k);
+  const statics=(key,role,label)=>{const i=I(key); for(let j=0;j<c.stations[i].servers;j++){const u=S.st[i].units[j]; if(u) R.push({name:pickName(role,j),role:label,tb:u.tb,color:c.stations[i].color})}};
+  statics('reg','reg','櫃台');
+  S.opts.slice(0,S.optCount()).forEach(w=>R.push({name:pickName('opt',w.k),role:'驗光人員',tb:w.tb,color:'#8f6ae8'}));
+  if(!m1){ statics('test','test','特檢技術員'); statics('drop','drop','點藥護理師'); }
+  S.nurses.slice(0,S.nurseCount()).forEach(n=>R.push({name:nurseName(n),role:m1?'護理師':'陪同護理師',tb:n.tb,color:'#ff7eb0'}));
+  if(!m1) S.asst.slice(0,c.assist).forEach(a=>R.push({name:pickName('asst',a.k),role:'醫師助理',tb:a.tb,color:'#3fb0a8'}));
+  const di=I('doc'); for(let j=0;j<c.stations[di].servers;j++){ const d=S.st[di].units[j]; if(!d) continue;
+    R.push({name:pickName('doc',j),role:`醫師・${j+1}診`,group:'醫師',tb:d.tb,color:'#f07a3a'}); R.push({name:pickName('follow',j),role:`跟診・${j+1}診`,group:'跟診護理師',tb:d.ftb,color:'#f5a3c7'}); }
+  statics('pha','pha','藥師');
+  return R.map(r=>{ const tb=r.tb||{}, tot=ST_KEYS.reduce((a,k)=>a+(tb[k]||0),0); return {...r,tb,tot,busy:tot?1-(tb.idle||0)/tot:0}; });
+}
+function staffBreakdownHTML(){
+  const R=staffRoster().filter(r=>r.tot>0.01);
+  if(!R.length) return '<div class="hint">模擬開始後就會開始累積。</div>';
+  const seg=r=>ST_KEYS.map(k=>{const v=r.tb[k]||0, w=v/r.tot*100; return w<0.5?'':`<div title="${ST_META[k].name} ${v.toFixed(0)} 分（${w.toFixed(0)}%）" style="width:${w}%;background:${ST_META[k].color};color:${k==='idle'||k==='wait'?'#4a5560':'#fff'};font-size:10px;display:flex;align-items:center;justify-content:center;overflow:hidden;white-space:nowrap">${w>=14?w.toFixed(0)+'%':''}</div>`}).join('');
+  const row=r=>`<div style="display:grid;grid-template-columns:92px 1fr 38px;gap:6px;align-items:center;font-size:12px;margin:4px 0">
+      <span style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis"><span class="cdot" style="background:${r.color}"></span><b>${r.name}</b> <span style="color:var(--sub);font-size:11px">${r.role}</span></span>
+      <div style="display:flex;height:14px;border-radius:5px;overflow:hidden;background:#eef2f4">${seg(r)}</div>
+      <b style="text-align:right;color:${loadColor(r.busy)}">${(r.busy*100).toFixed(0)}%</b></div>`;
+  // 依職務彙總
+  const groups={}; R.forEach(r=>{const g=r.group||r.role; (groups[g]=groups[g]||{n:0,tot:0,tb:{}}); const G=groups[g]; G.n++; G.tot+=r.tot; ST_KEYS.forEach(k=>G.tb[k]=(G.tb[k]||0)+(r.tb[k]||0));});
+  const G=Object.entries(groups).map(([g,v])=>({g,n:v.n,busy:1-(v.tb.idle||0)/v.tot,walk:(v.tb.walk||0)/v.tot,svc:(v.tb.svc||0)/v.tot,wait:(v.tb.wait||0)/v.tot,stand:(v.tb.stand||0)/v.tot,phone:(v.tb.phone||0)/v.tot}));
+  const busiest=R.slice().sort((a,b)=>b.busy-a.busy)[0], idlest=R.slice().sort((a,b)=>a.busy-b.busy)[0];
+  const walkG=G.filter(x=>x.busy>0.05&&x.svc>0.05).sort((a,b)=>b.walk/b.busy-a.walk/a.busy)[0];
+  const tips=[];
+  tips.push(`最忙：<b>${busiest.name}</b>（${busiest.role}）<b style="color:${loadColor(busiest.busy)}">${(busiest.busy*100).toFixed(0)}%</b>；最閒：<b>${idlest.name}</b>（${idlest.role}）${(idlest.busy*100).toFixed(0)}%。`);
+  if(walkG&&walkG.walk>0.1) tips.push(`<b>${walkG.g}</b>忙碌的時間裡有 <b>${(walkG.walk/walkG.busy*100).toFixed(0)}%</b> 在走路／拿送病歷，是最值得縮短動線的職務。`);
+  const standG=G.find(x=>x.stand>0.1); if(standG) tips.push(`<b>${standG.g}</b>有 ${(standG.stand*100).toFixed(0)}% 的時間站在旁邊陪同。`);
+  const waitG=G.filter(x=>x.wait>0.1).sort((a,b)=>b.wait-a.wait)[0]; if(waitG) tips.push(`<b>${waitG.g}</b>有 ${(waitG.wait*100).toFixed(0)}% 的時間在等病人（叫號後走過來、等進診間）。`);
+  return `<div style="display:flex;flex-wrap:wrap;gap:4px 12px;font-size:11.5px;margin-bottom:6px">
+      ${ST_KEYS.map(k=>`<span title="${ST_META[k].note}"><span class="cdot" style="background:${ST_META[k].color};border-radius:3px"></span>${ST_META[k].name}</span>`).join('')}
+      <span style="margin-left:auto;color:var(--sub)">右側＝忙碌率</span></div>
+    ${R.map(row).join('')}
+    <div style="font-size:12.5px;font-weight:700;margin:12px 0 4px">依職務平均</div>
+    <table><tr><th>職務</th><th>人數</th><th>忙碌</th><th>服務</th><th>陪同</th><th>走路</th><th>等病人</th></tr>
+      ${G.map(x=>`<tr><td>${x.g}</td><td>${x.n}</td><td><b style="color:${loadColor(x.busy)}">${(x.busy*100).toFixed(0)}%</b></td><td>${(x.svc*100).toFixed(0)}%</td><td>${x.stand?(x.stand*100).toFixed(0)+'%':'–'}</td><td>${x.walk?(x.walk*100).toFixed(0)+'%':'–'}</td><td>${x.wait?(x.wait*100).toFixed(0)+'%':'–'}</td></tr>`).join('')}
+    </table>
+    <div class="hint" style="color:var(--ink);margin-top:8px;line-height:1.7">📌 ${tips.join('<br>')}<br><span style="color:var(--sub)">從開診到現在（${sim.t.toFixed(0)} 分）。滑鼠移到色塊上可看分鐘數。</span></div>`;
+}
 function renderData(){
   const el=document.getElementById('tab-data'), sm=sim.summary(), a=sim.areaCount();
   const bins=[[0,15],[15,30],[30,45],[45,60],[60,90],[90,1e9]], cnt=bins.map(([x,y])=>sm.stays.filter(v=>v>=x&&v<y).length), mx=Math.max(1,...cnt);
@@ -2207,6 +2275,8 @@ function renderData(){
       ${sim.mode==='spec'?`<br>助理：${sim.asst.slice(0,cfg.assist).map((x,k)=>`${k+1}號 ${ASST_WORD[x.state]||x.state}`).join('、')}<br>
       驗光人員：${sim.opts.slice(0,sim.optCount()).map(x=>`${pickName('opt',x.k)}：${nurseJob(x)}（負責 ${x.owned.length} 位）`).join('、')}`:''}${sim.helpers.length?`<br>櫃台支援中：${sim.helpers.map(h=>pickName('reg',h.regJ)).join('、')}`:''}</div>
     </div>
+    <div class="sec">👥 工作人員時間拆解</div>
+    <div class="card">${staffBreakdownHTML()}</div>
     <div class="sec">候診區</div>
     <div class="card">
       <div style="display:flex;justify-content:space-between;font-size:13px"><span>坐著 <b>${a.seated}</b> / ${cfg.seats}</span><span>💧散瞳中 <b>${sim.dilCount()}</b></span><span>站著 <b style="color:${a.standing?'var(--bad)':'inherit'}">${a.standing}</b></span><span>今日最多 <b>${sm.maxArea}</b></span></div>
