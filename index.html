@@ -233,11 +233,12 @@ const DEFAULT_CFG = () => ({
   phoneRate: 12, phoneMean: 2, phoneMode: 'counter',
   mode: 'spec',          // nurse＝模式一：護理師全程陪同並親自做驗光、檢查、點藥；spec＝模式二：專責人員，白內障另有陪同護理師
   nurseN1: 6, nurseN2: 2,  // 陪同護理師人數（模式一／模式二）
-  optRooms: 5,           // 驗光室（設備）數
+  optStaff: 4,           // 驗光人員（模式二）：同一位人員負責 Auto/IOP 與 VA
   counterHelp: true,     // 櫃台 2 人以上時，固定留 1 人，其餘沒人掛號時去支援驗光（模式二）
   stations: [
     {key:'reg',  name:'掛號櫃台', en:'REGISTRATION', icon:'📝', color:'#5b7cf0', type:'static', servers:2, mean:2.5, cv:'中'},
-    {key:'opt',  name:'驗光檢查', en:'OPTOMETRY',    icon:'👁️', color:'#8f6ae8', type:'opt',    servers:4, cv:'中', byCat:true},
+    {key:'ai',   name:'Auto/IOP', en:'AUTO · IOP',   icon:'🎯', color:'#6c5ce7', type:'optm',   servers:2, cv:'低', byCat:true},
+    {key:'opt',  name:'VA/VACC',  en:'VISUAL ACUITY',icon:'👁️', color:'#8f6ae8', type:'optm',   servers:2, cv:'中', byCat:true},
     {key:'test', name:'特殊檢查', en:'DIAGNOSTICS',  icon:'🔬', color:'#3a9bd5', type:'static', servers:2, cv:'中', byCat:true},
     {key:'drop', name:'散瞳點藥', en:'DILATION',     icon:'💧', color:'#2fa8a0', type:'static', servers:1, mean:1, cv:'低'},
     {key:'doc',  name:'醫師看診', en:'CONSULTATION', icon:'🩺', color:'#f07a3a', type:'doc',    servers:2, cv:'高', byCat:true},
@@ -245,10 +246,10 @@ const DEFAULT_CFG = () => ({
     {key:'pha',  name:'藥局領藥', en:'PHARMACY',     icon:'💊', color:'#e0a21f', type:'static', servers:1, mean:1.5, cv:'中'},
   ],
   cats: [
-    {key:'gen', name:'一般',     note:'掛號→驗光→看診→藥局',                           color:'#5b8ff0', share:45, opt:5,  test:0,  dil:0,  doc:3,  edu:0,  pha:100, escortM1:false},
-    {key:'ret', name:'特殊回診', note:'掛號→驗光→特殊檢查→看診→藥局',                 color:'#e8962a', share:25, opt:6,  test:8,  dil:0,  doc:4,  edu:0,  pha:100, escortM1:false},
-    {key:'cat', name:'白內障',   note:'綠色通道：掛號→驗光→散瞳→特檢→看診→衛教→藥局', color:'#8a99a6', share:12, opt:8,  test:10, dil:25, doc:6,  edu:10, pha:100, dilPos:'afterOpt', green:true},
-    {key:'kid', name:'學童',     note:'近視控制，先散瞳再驗光',                          color:'#4fb35a', share:18, opt:10, test:0,  dil:30, doc:3,  edu:0,  pha:80,  dilPos:'first', escortM1:false},
+    {key:'gen', name:'一般',     note:'掛號→Auto/IOP→VA→看診→藥局',                           color:'#5b8ff0', share:45, ai:2,   opt:3,  test:0,  dil:0,  doc:3,  edu:0,  pha:100, escortM1:false},
+    {key:'ret', name:'特殊回診', note:'掛號→Auto/IOP→VA→特殊檢查→看診→藥局',                 color:'#e8962a', share:25, ai:2,   opt:4,  test:8,  dil:0,  doc:4,  edu:0,  pha:100, escortM1:false},
+    {key:'cat', name:'白內障',   note:'綠色通道：掛號→Auto/IOP→VA→散瞳→特檢→看診→衛教→藥局', color:'#8a99a6', share:12, ai:2.5, opt:5.5, test:10, dil:25, doc:6,  edu:10, pha:100, dilPos:'afterOpt', green:true},
+    {key:'kid', name:'學童',     note:'近視控制，先散瞳再驗光',                          color:'#4fb35a', share:18, ai:2,   opt:8,  test:0,  dil:30, doc:3,  edu:0,  pha:80,  dilPos:'first', escortM1:false},
   ]
 });
 /* 設定的儲存：瀏覽器不允許時改存在記憶體 */
@@ -259,11 +260,17 @@ function lsSet(k,v){try{const s=JSON.stringify(v);if(STORAGE_OK)localStorage.set
 function mergeCfg(src){
   const d=DEFAULT_CFG(); if(!src||typeof src!=='object') return d;
   for(const k in d){ if(k==='stations'||k==='cats') continue; if(src[k]!==undefined) d[k]=src[k]; }
-  if(Array.isArray(src.stations)) d.stations.forEach(s=>{const o=src.stations.find(x=>x.key===s.key); if(o) ['servers','mean','cv'].forEach(f=>{if(o[f]!==undefined)s[f]=o[f]})});
-  if(Array.isArray(src.cats)) d.cats.forEach(c=>{const o=src.cats.find(x=>x.key===c.key); if(o) ['share','opt','test','dil','doc','edu','pha'].forEach(f=>{if(o[f]!==undefined)c[f]=+o[f]||0})});
+  const oldOpt=src.optStaff===undefined;   // 舊版設定：驗光只有一關、opt＝驗光人員數
+  if(Array.isArray(src.stations)) d.stations.forEach(s=>{const o=src.stations.find(x=>x.key===s.key); if(!o) return;
+    if(oldOpt&&s.key==='opt'){ if(o.servers) d.optStaff=Math.min(8,o.servers); return; }
+    ['servers','mean','cv'].forEach(f=>{if(o[f]!==undefined)s[f]=o[f]})});
+  if(Array.isArray(src.cats)) d.cats.forEach(c=>{const o=src.cats.find(x=>x.key===c.key); if(!o) return;
+    ['share','ai','opt','test','dil','doc','edu','pha'].forEach(f=>{if(o[f]!==undefined)c[f]=+o[f]||0});
+    if(o.ai===undefined&&o.opt!==undefined) c.opt=Math.max(1,(+o.opt||0)-c.ai); });
+  d.stations.find(s=>s.key==='ai').servers=2;
   d.seats=Math.min(100,Math.max(10,+d.seats||55));
   if(d.mode!=='nurse') d.mode='spec';
-  d.optRooms=Math.max(1,Math.min(8,+d.optRooms||5));
+  d.optStaff=Math.max(1,Math.min(8,+d.optStaff||4));
   return d;
 }
 const _last=lsGet('clinicSim.last.v1',null);
@@ -311,6 +318,7 @@ function catRoute(c,cat){
   const pos=cat.dilPos||'beforeDoc', dil=cat.dil>0;
   R.push(I('reg'));
   if(dil&&pos==='first') R.push(I('drop'));
+  if(cat.ai>0) R.push(I('ai'));
   if(cat.opt>0) R.push(I('opt'));
   if(dil&&pos==='afterOpt') R.push(I('drop'));
   if(cat.test>0) R.push(I('test'));
@@ -321,15 +329,17 @@ function catRoute(c,cat){
 }
 function routeText(c,cat){return (cat.green?'⚡綠色通道 ':'')+catRoute(c,cat).map(i=>c.stations[i].name.slice(0,2)).join('→')+(cat.dil>0?`（散瞳等 ${cat.dil} 分）`:'')+'→藥局'+cat.pha+'%'}
 const isEscorted=(c,cat)=>c.mode==='nurse'?cat.escortM1!==false:!!cat.green;   // 模式一：只有白內障全程陪同；模式二：只有綠色通道（白內障）
-const PRIORITY_ST=new Set(['opt','test','drop','doc']);       // 綠色通道優先的站
+const PRIORITY_ST=new Set(['ai','opt','test','drop','doc']);       // 綠色通道優先的站
 const NURSE_CAP=3;
+const OPT_DOMAIN=['ai','opt'];   // 驗光負責制：同一位人員做完這兩關
+function optHome(k){return {k:'pt',x:-14.35,z:-2.9-k*0.75}}   // 驗光人員待命處：驗光區門口
 const isFree=n=>n.state==='idle'||n.state==='home';
 function nurseHome(k){return {k:'pt',x:-12.25+(k%2)*0.7,z:-2.6+Math.floor(k/2)*0.95}}   // 護理站：候診區左側                                              // 一位陪同護理師同時最多負責幾位病人（含散瞳中）
 function staffCount(c){
   const s=k=>(c.stations.find(x=>x.key===k)||{servers:0}).servers, d=s('doc');
   const rows=c.mode==='nurse'
     ? [['櫃台',s('reg')],['陪同護理師',c.nurseN1],['醫師',d],['跟診護理師',d],['藥局',s('pha')]]
-    : [['櫃台',s('reg')],['驗光',s('opt')],['特檢技術員',s('test')],['點藥護理師',s('drop')],['醫師',d],['跟診護理師',d],['助理',c.assist],['陪同護理師',c.nurseN2],['藥局',s('pha')]];
+    : [['櫃台',s('reg')],['驗光',c.optStaff],['特檢技術員',s('test')],['點藥護理師',s('drop')],['醫師',d],['跟診護理師',d],['助理',c.assist],['陪同護理師',c.nurseN2],['藥局',s('pha')]];
   return {total:rows.reduce((a,r)=>a+r[1],0),rows};
 }
 
@@ -346,7 +356,8 @@ const GATE={k:'pt',x:GX,z:ZF};
 const LAYOUT={
   reg: {c:[-8.8,7.6],  u:[1,0], n:[0,1], len:6.8, spMax:1.8, lobby:true, back:-1.7},
   pha: {c:[-3.4,7.6],  u:[1,0], n:[0,1], len:3.6, spMax:1.8, lobby:true, back:-1.7},
-  opt: {c:[-16.6,-7.2],u:[0,1], n:[1,0], len:9.8, spMax:2.2, back:-2.4},
+  ai:  {c:[-16.6,-9.65],u:[0,1], n:[1,0], len:4.6, spMax:2.0, back:-2.4},
+  opt: {c:[-16.6,-4.75],u:[0,1], n:[1,0], len:4.6, spMax:2.0, back:-2.4},
   test:{c:[-8.7,-8.6], u:[1,0], n:[0,1], len:7.0, spMax:2.6, back:-4.0},
   drop:{c:[-3.5,-8.6], u:[1,0], n:[0,1], len:3.4, spMax:1.8, back:-4.0},
   doc: {c:[2.6,-8.6],  u:[1,0], n:[0,1], len:8.8, spMax:3.4, back:-4.0},
@@ -362,12 +373,12 @@ const SEATS=(()=>{const S=[],m=r=>MAIN_COLS.forEach(x=>S.push({x,z:MAIN_ROWS[r],
 function seatXZ(i){const s=SEATS[i];return [s.x,s.z]}
 function standXZ(j){return [1.0+(j%10)*0.95, 5.5+Math.floor(j/10)*0.8]}
 function unitActive(u){return !!(u.p||u.call||(u.state&&u.state!=='idle')||u.next||u.pending>0)}
-function deskCount(S,i){let m=S.cfg.stations[i].key==='opt'?Math.max(S.cfg.optRooms,S.cfg.mode==='nurse'?0:S.cfg.stations[i].servers):S.cfg.stations[i].servers;(S.st[i].units||[]).forEach((u,j)=>{if(unitActive(u))m=Math.max(m,j+1)});return Math.min(10,m)}
+function deskCount(S,i){let m=S.cfg.stations[i].key==='ai'?2:S.cfg.stations[i].servers;(S.st[i].units||[]).forEach((u,j)=>{if(unitActive(u))m=Math.max(m,j+1)});return Math.min(10,m)}
 function deskSp(S,i){const L=LAY(S,i);return Math.min(L.spMax,(L.len-0.9)/deskCount(S,i))}
 function deskA(S,i,j){const k=deskCount(S,i);return (j-(k-1)/2)*deskSp(S,i)}
 function spotAt(S,i,j,da,b){const L=LAY(S,i), a=deskA(S,i,j)+da, [x,z]=fw(L,a,b);return {k:'st',x,z,L,a,b}}
 const counterSpot=(S,i,j)=>spotAt(S,i,j,0,1.05);
-const chairSpot=(S,i,j)=>S.cfg.stations[i].type==='opt'?spotAt(S,i,j,-0.33,1.05):spotAt(S,i,j,0,1.05);
+const chairSpot=(S,i,j)=>S.cfg.stations[i].type==='optm'?spotAt(S,i,j,-0.33,1.05):spotAt(S,i,j,0,1.05);
 const homeSpot=(S,i,j)=>spotAt(S,i,j,0.42,0.95);
 const doorSpot=(S,i,j)=>spotAt(S,i,j,-0.45,2.2);
 const handoffSpot=(S,i,j)=>spotAt(S,i,j,0.5,0.65);
@@ -429,26 +440,31 @@ class Sim{
     this.st=c.stations.map(()=>({queue:[],units:[],busyTime:0,staffTime:0,served:0,waitSum:0,waitMax:0,qMax:0,down:[],lastCall:null}));
     this.asst=[]; this.asstDown=[]; this.asstBusy=0; this.asstAvailT=0;
     this.nurses=[]; this.nurseDown=[]; this.nurseBusy=0; this.nurseAvailT=0; this.nurseSvc=0; this.nurseStand=0; this.nurseWalk=0;
-    this.helpers=[]; this.helpT=0; this.helpN=0;
+    this.opts=[]; this.optDown=[]; this.optBusy=0; this.optAvailT=0;
+    this.helpers=[]; this.helpT=0; this.helpN=0; this.aiWaiters=[];
     this.optWalk=0; this.optWork=0; this.docIdle=0; this.docAvailT=0;
     this.seatOcc=[]; this.standOcc=[]; this.maxArea=0; this.maxStand=0; this.standN=0; this.seatN=0; this.maxDil=0;
     this.arr=genArrivals(c,this.rA,0); this.ai=0;
     this.rP=mulberry32(seed*13+5); this.phones=genPhones(c,this.rP,0); this.pi=0; this.phoneQ=[];
     this.phoneN=0; this.phoneMissed=0; this.phoneRing=0; this.phoneTime=0; this.phoneAns=0;
+    const order={reg:0,opt:1,ai:2};   // 派工順序：VA 先於 Auto/IOP，讓人員先幫自己負責的病人做完第 2 關
+    this.dispOrder=c.stations.map((s,i)=>i).sort((a,b)=>(order[c.stations[a].key]??5)-(order[c.stations[b].key]??5));
     this.ensure();
   }
   key(i){return this.cfg.stations[i].key}
   idx(k){return this.cfg.stations.findIndex(s=>s.key===k)}
-  isAgentOpt(i){return this.cfg.stations[i].type==='opt'&&this.mode!=='nurse'}
-  nUnits(i){const s=this.cfg.stations[i]; if(s.key==='opt') return this.mode==='nurse'?this.cfg.optRooms:Math.min(s.servers,this.cfg.optRooms); return s.servers}
+  isOptm(i){return this.cfg.stations[i].type==='optm'}
+  nUnits(i){return this.key(i)==='ai'?2:this.cfg.stations[i].servers}
   nurseCount(){return this.mode==='nurse'?this.cfg.nurseN1:this.cfg.nurseN2}
+  optCount(){return this.mode==='nurse'?0:this.cfg.optStaff}
+  workers(){return [...this.nurses,...this.opts,...this.helpers]}
   place(o,xz){o.mv={pts:[xz],t0:this.t,t1:this.t,len:0}}
   move(o,pts,v,extra=0){pts=dedupe(pts);const len=polyLen(pts);o.mv={pts,t0:this.t,t1:this.t+len/v+extra,len,lead:0};return o.mv.t1}
+  newWorker(role,k,sp){const w={role,k,state:'idle',until:Infinity,loc:sp,owned:[],collect:[],carry:0,task:null};this.place(w,spotXZ(sp));return w}
   ensure(){
     this.cfg.stations.forEach((s,i)=>{const u=this.st[i].units, n=this.nUnits(i);
       while(u.length<n){const j=u.length;
-        if(this.isAgentOpt(i)){const a={role:'opt',j,state:'idle',until:Infinity,pat:null,carry:0};u.push(a);a.loc=homeSpot(this,i,j);this.place(a,spotXZ(a.loc))}
-        else if(s.type==='doc') u.push({role:'doc',j,state:'idle',until:Infinity,cur:null,next:null,pending:0,escPend:[]});
+        if(s.type==='doc') u.push({role:'doc',j,state:'idle',until:Infinity,cur:null,next:null,pending:0,escPend:[]});
         else u.push({role:'static',j,p:null});
       }});
     if(this.mode!=='nurse'){
@@ -456,18 +472,21 @@ class Sim{
       while(this.asst.length<this.cfg.assist){const k=this.asst.length, sp=spotAt(this,di,0,0.9+k*0.6,2.2);
         const a={role:'asst',k,state:'idle',until:Infinity,loc:sp,carry:0,task:null};this.place(a,spotXZ(sp));this.asst.push(a)}
     }
-    while(this.nurses.length<this.nurseCount()){const k=this.nurses.length, sp=nurseHome(k);
-      const n={role:'nurse',k,state:'idle',until:Infinity,loc:sp,owned:[],collect:[],carry:0,task:null};this.place(n,spotXZ(sp));this.nurses.push(n)}
+    while(this.nurses.length<this.nurseCount()){const k=this.nurses.length; this.nurses.push(this.newWorker('nurse',k,nurseHome(k)))}
+    while(this.opts.length<this.optCount()){const k=this.opts.length; this.opts.push(this.newWorker('opt',k,optHome(k)))}
   }
   downN(i){return this.st[i].down.filter(x=>x>this.t).length}
   avail(i){return Math.max(0,this.nUnits(i)-this.downN(i))}
   availAsst(){return this.mode==='nurse'?0:Math.max(0,this.cfg.assist-this.asstDown.filter(x=>x>this.t).length)}
   availNurse(){return Math.max(0,this.nurseCount()-this.nurseDown.filter(x=>x>this.t).length)}
+  availOpt(){return Math.max(0,this.optCount()-this.optDown.filter(x=>x>this.t).length)}
   busyN(i){const s=this.st[i];return s.units.filter(u=>u.role==='static'?!!(u.p||u.call):u.state!=='idle').length}
   areaCount(){let n=0;for(const p of this.seatOcc)if(p)n++;let s=0;for(const p of this.standOcc)if(p)s++;return {seated:n,standing:s}}
   dilCount(){return this.active.filter(p=>p.state==='dilate').length}
   meanOf(p,i){const s=this.cfg.stations[i];return s.byCat?(p.means[s.key]||1):s.mean}
-  escStep(p,i){return p.esc&&i!==EXIT&&!['reg','pha'].includes(this.key(i))}
+  /* 這一站要不要由「負責的人員」帶：陪同病人每站都要；驗光負責制只在 Auto/IOP、VA 兩關 */
+  escStep(p,i){ if(i===EXIT) return false; const k=this.key(i); if(k==='reg'||k==='pha') return false;
+    if(p.esc) return true; return !!(p.owner&&p.ownDomain&&p.ownDomain.includes(k)); }
   nextTime(){
     let m=Infinity;
     if(this.ai<this.arr.length) m=this.arr[this.ai];
@@ -476,32 +495,30 @@ class Sim{
     for(const p of this.active) if(p.until<m) m=p.until;
     for(const s of this.st){ for(const u of s.units) if(u.until!==undefined&&u.until<m) m=u.until; for(const d of s.down) if(d>this.t&&d<m) m=d; }
     for(const a of this.asst) if(a.until<m) m=a.until;
-    for(const h of this.helpers) if(h.until<m) m=h.until;
-    for(const n of this.nurses) if(n.until<m) m=n.until;
-    for(const d of this.asstDown) if(d>this.t&&d<m) m=d;
-    for(const d of this.nurseDown) if(d>this.t&&d<m) m=d;
+    for(const w of this.workers()) if(w.until<m) m=w.until;
+    for(const L of [this.asstDown,this.nurseDown,this.optDown]) for(const d of L) if(d>this.t&&d<m) m=d;
     return m;
   }
   integrate(nt){
     const dt=nt-this.t; if(dt<=0) return;
     this.st.forEach((s,i)=>{
       let busy=0;
-      if(this.isAgentOpt(i)) s.units.forEach(a=>{if(a.state==='exam'||a.state==='escExam'){busy++;this.optWork+=dt}else if(a.state!=='idle'){busy++;if(a.state!=='reserved')this.optWalk+=dt}});
-      else if(this.cfg.stations[i].type==='doc'){const av=this.avail(i);s.units.forEach((d,j)=>{if(d.state!=='idle')busy++;else if(j<av&&(s.queue.length||d.next))this.docIdle+=dt});this.docAvailT+=av*dt}
+      if(this.cfg.stations[i].type==='doc'){const av=this.avail(i);s.units.forEach((d,j)=>{if(d.state!=='idle')busy++;else if(j<av&&(s.queue.length||d.next))this.docIdle+=dt});this.docAvailT+=av*dt}
       else s.units.forEach(u=>{if(u.p||u.call)busy++; if(u.call)this.phoneTime+=dt});
       s.busyTime+=busy*dt; s.staffTime+=Math.max(this.avail(i),busy)*dt;
     });
     let ab=0; this.asst.forEach(a=>{if(a.state!=='idle')ab++}); this.asstBusy+=ab*dt; this.asstAvailT+=Math.max(this.availAsst(),ab)*dt;
     let nb=0; this.nurses.forEach(n=>{ if(isFree(n)) return; nb++; if(n.state==='svc')this.nurseSvc+=dt; else if(n.state==='stand')this.nurseStand+=dt; else this.nurseWalk+=dt; });
     this.nurseBusy+=nb*dt; this.nurseAvailT+=Math.max(this.availNurse(),nb)*dt;
-    this.helpers.forEach(h=>{ if(h.state==='exam'){this.optWork+=dt} else this.optWalk+=dt; }); this.helpT+=this.helpers.length*dt;
+    let ob=0; [...this.opts,...this.helpers].forEach(w=>{ if(isFree(w)) return; if(w.role==='opt') ob++; if(w.state==='svc') this.optWork+=dt; else this.optWalk+=dt; });
+    this.optBusy+=ob*dt; this.optAvailT+=Math.max(this.availOpt(),ob)*dt; this.helpT+=this.helpers.length*dt;
     for(const p of this.active){ const b=TB_OF[p.state]; if(b){ p.tb[b]+=dt; if(b==='wait'&&p.at!=null) p.tbSt[p.at]=(p.tbSt[p.at]||0)+dt; } }
     this.t=nt;
   }
   advance(T){ for(let g=0; g<200000; g++){const nt=this.nextTime(); if(nt>T) break; this.integrate(nt); this.process();} this.integrate(T); }
   runAll(){ for(let g=0; g<4000000; g++){const nt=this.nextTime(); if(!isFinite(nt)) break; this.integrate(nt); this.process();} }
   process(){
-    const t=this.t, eps=1e-9, optI=this.idx('opt');
+    const t=this.t, eps=1e-9;
     while(this.ai<this.arr.length && this.arr[this.ai]<=t+eps){this.spawn(); this.ai++;}
     while(this.pi<this.phones.length && this.phones[this.pi]<=t+eps){
       this.phoneN++; if(this.cfg.phoneMode==='counter') this.phoneQ.push(this.phones[this.pi]); else this.phoneAns++;
@@ -510,20 +527,17 @@ class Sim{
     const before=this.phoneQ.length; this.phoneQ=this.phoneQ.filter(c=>c+PHONE_GIVEUP>t+eps); this.phoneMissed+=before-this.phoneQ.length;
     for(const p of [...this.active]) if(p.until<=t+eps) this.onPatient(p);
     this.st.forEach((s,i)=>s.units.forEach(u=>{ if(u.until!==undefined&&u.until<=t+eps){
-      if(u.role==='opt')this.onOpt(u,i); else if(u.role==='static'){u.call=null;u.until=undefined} else this.onDoc(u,i); } }));
-    for(const h of [...this.helpers]) if(h.until<=t+eps) this.onOpt(h,optI);
+      if(u.role==='static'){u.call=null;u.until=undefined} else this.onDoc(u,i); } }));
     for(const a of this.asst) if(a.until<=t+eps) this.onAsst(a);
-    for(const n of this.nurses) if(n.until<=t+eps) this.onNurse(n);
+    for(const w of this.workers()) if(w.until<=t+eps) this.onNurse(w);
     this.active=this.active.filter(p=>p.state!=='done');
-    this.st.forEach(s=>{s.down=s.down.filter(d=>d>t+eps)}); this.asstDown=this.asstDown.filter(d=>d>t+eps); this.nurseDown=this.nurseDown.filter(d=>d>t+eps);
+    this.st.forEach(s=>{s.down=s.down.filter(d=>d>t+eps)});
+    this.asstDown=this.asstDown.filter(d=>d>t+eps); this.nurseDown=this.nurseDown.filter(d=>d>t+eps); this.optDown=this.optDown.filter(d=>d>t+eps);
     this.ensure();
+    this.aiResume();
     this.ownerFirst();
-    this.cfg.stations.forEach((s,i)=>{
-      if(s.key==='reg') this.dispatchReg(i);
-      else if(this.isAgentOpt(i)) this.dispatchOpt(i);
-      else if(s.type==='doc') this.dispatchDoc(i);
-      else this.dispatchStatic(i);
-    });
+    for(const i of this.dispOrder){ const s=this.cfg.stations[i];
+      if(s.key==='reg') this.dispatchReg(i); else if(s.type==='doc') this.dispatchDoc(i); else this.dispatchStatic(i); }
     this.nurseChores();
     this.maxDil=Math.max(this.maxDil,this.dilCount());
   }
@@ -547,7 +561,7 @@ class Sim{
     if(this.rR()*100<cat.pha) rt.push(this.idx('pha'));
     const p={id:++this.pid,arr:this.t,cat:ci,route:rt,ri:0,state:'walk',to:rt.length?rt[0]:EXIT,until:Infinity,wait:0,waits:{},seat:-1,stand:-1,spot:null,
              tb:{svc:0,wait:0,walk:0,dil:0},tbSt:{},esc:isEscorted(this.cfg,cat),green:!!cat.green,owner:null,chartAt:'counter',
-             means:{opt:cat.opt,test:cat.test,doc:cat.doc,edu:cat.edu},dil:cat.dil,dilated:false,dilateUntil:0};
+             means:{ai:cat.ai,opt:cat.opt,test:cat.test,doc:cat.doc,edu:cat.edu},dil:cat.dil,dilated:false,dilateUntil:0};
     if(p.to!==EXIT) this.reserveSeat(p);
     p.until=this.move(p,entranceRoute(p.to!==EXIT?p.spot:null),this.cfg.vp,0.3);
     this.active.push(p);
@@ -570,7 +584,6 @@ class Sim{
       else this.finishSvc(p,p.at,counterSpot(this,p.at,p.slot));
     }
   }
-  /* 病人自己走到下一站（或回候診區、或離院） */
   selfNext(p,from){
     p.state='walk';
     if(p.to!==EXIT){this.reserveSeat(p); p.until=this.move(p,route(from,p.spot),this.cfg.vp);}
@@ -586,51 +599,64 @@ class Sim{
     const s=this.st[i], w=this.t-p.qStart; p.wait+=w; p.waits[i]=w; s.waitSum+=w; s.waitMax=Math.max(s.waitMax,w);
     const sp=p.spot; this.releaseSeat(p); return sp;
   }
-  /* ---------- 資源預留（給陪同護理師帶病人用） ---------- */
+  /* ---------- 資源 ---------- */
   docSlot(i){
     const s=this.st[i], av=this.avail(i);
     for(let j=0;j<av;j++){const d=s.units[j]; if(!d.next&&d.state==='idle') return d}
     if(this.cfg.prefetch) for(let j=0;j<av;j++){const d=s.units[j]; if(!d.next) return d}
     return null;
   }
+  freeSlot(i){   // Auto/IOP 從 Auto（第 0 台）開始；其他站找任一空位
+    const s=this.st[i]; if(this.key(i)==='ai') return (!s.units[0].p&&this.avail(i)>0)?0:-1;
+    const av=this.avail(i); for(let j=0;j<av;j++){const u=s.units[j]; if(!u.p&&!u.call) return j} return -1;
+  }
+  freeWorker(list,av){ let best=null; for(let k=0;k<av;k++){const w=list[k]; if(!w||!isFree(w)||w.owned.length>=NURSE_CAP) continue; if(!best||w.owned.length<best.owned.length) best=w} return best }
   reserveFor(p,i){
-    const key=this.key(i), s=this.st[i], av=this.avail(i);
+    const key=this.key(i), s=this.st[i];
     if(this.cfg.stations[i].type==='doc'){ const d=this.docSlot(i); if(!d) return null; d.next=p;
       return {j:d.j,kind:'door',target:doorSpot(this,i,d.j),nspot:spotAt(this,i,d.j,0.35,2.25)}; }
-    if(this.isAgentOpt(i)){ for(let j=0;j<av;j++){const a=s.units[j]; if(a.state==='idle'){a.state='reserved';a.pat=p;a.until=Infinity;
-      return {j,kind:'optStand',target:chairSpot(this,i,j),nspot:standbySpot(this,i,j)}}} return null; }
-    for(let j=0;j<av;j++){const u=s.units[j]; if(u.p||u.call) continue; u.p=p;
-      const kind=this.mode==='nurse'||key==='edu'?'perform':key==='test'?'stand':key==='drop'?'drop2':'perform';
-      return {j,kind,target:chairSpot(this,i,j),nspot:kind==='perform'?homeSpot(this,i,j):standbySpot(this,i,j)}; }
-    return null;
+    const j=this.freeSlot(i); if(j<0) return null;
+    let kind, asst=null;
+    if(this.isOptm(i)){
+      if(this.mode==='nurse'||!p.esc) kind='perform';
+      else {   // 模式二的白內障：陪同護理師帶人，驗光人員執行（優先找同一位）
+        asst=(p.optBy&&this.opts.includes(p.optBy)&&isFree(p.optBy))?p.optBy:this.freeWorker(this.opts,this.availOpt());
+        if(!asst) return null;
+        this.stopHome(asst); asst.state='reserved'; asst.task=null; const h=homeSpot(this,i,j);
+        asst.until=this.move(asst,route(asst.loc,h),this.cfg.vs); asst.loc=h; kind='optStand';
+      }
+    } else kind=this.mode==='nurse'||key==='edu'?'perform':key==='test'?'stand':key==='drop'?'drop2':'perform';
+    s.units[j].p=p;
+    return {j,kind,asst,phase:key==='ai'?'auto':null,target:chairSpot(this,i,j),nspot:kind==='perform'?homeSpot(this,i,j):standbySpot(this,i,j)};
   }
-  /* ---------- 陪同護理師 ---------- */
+  /* ---------- 負責制人員（陪同護理師、驗光人員、支援的櫃台人員） ---------- */
   nurseFor(p){
     if(p.owner) return isFree(p.owner)?p.owner:null;
-    let best=null; const av=this.availNurse();
-    for(let k=0;k<av;k++){const n=this.nurses[k]; if(!isFree(n)||n.owned.length>=NURSE_CAP) continue; if(!best||n.owned.length<best.owned.length) best=n}
-    return best;
+    return this.freeWorker(this.nurses,this.availNurse());
   }
   carryCount(n){return n.owned.filter(q=>q.chartAt==='nurse').length+(n.task&&n.task.temp&&n.task.p.chartAt==='nurse'?1:0)}
-  anyNurse(){   // 任一位空閒的護理師：手上有負責病人正在等她的，不派去幫一般病人
+  anyNurse(){
     let best=null; const av=this.availNurse();
-    for(let k=0;k<av;k++){const n=this.nurses[k]; if(!isFree(n)||n.owned.some(q=>q.state==='wait')) continue; if(!best||n.owned.length<best.owned.length) best=n}
+    for(let k=0;k<av;k++){const n=this.nurses[k]; if(!isFree(n)||n.owned.some(q=>q.state==='wait')||n.owned.length>=NURSE_CAP) continue; if(!best||n.owned.length<best.owned.length) best=n}
     return best;
   }
-  ownerFirst(){  // 護理師空下來時，先處理自己負責、正在等她的病人（綠色通道優先、等最久的先）
-    for(const n of this.nurses){ if(!isFree(n)||!n.owned.length) continue;
+  optPerformer(){ return this.mode==='nurse'?this.anyNurse():this.freeWorker(this.opts,this.availOpt()) }
+  ownerFirst(){
+    for(const n of this.workers()){ if(!isFree(n)||!n.owned.length) continue;
       const cand=n.owned.filter(q=>q.state==='wait').sort((a,b)=>((b.green?1:0)-(a.green?1:0))||(a.qStart-b.qStart));
       for(const p of cand){ const R=this.reserveFor(p,p.at); if(!R) continue; this.takeQ(p.at,p); this.startEscort(n,p,p.at,R); break; }
     }
   }
   startEscort(n,p,i,R){
     this.stopHome(n);
-    n.task={p,i,...R}; if(!R.temp&&!p.owner){p.owner=n;n.owned.push(p)}
+    n.task={p,i,...R};
+    if(!R.temp&&!p.owner){p.owner=n;n.owned.push(p); if(R.domain) p.ownDomain=R.domain;}
     p.state='assigned'; p.at=i; p.slot=R.j;
     this.st[i].lastCall={id:p.id,desk:R.j+1,t:this.t};
     if(p.chartAt!=='nurse'){
       const cs=p.chartAt==='counter'?CHART_SPOT:p.chartAt.spot;
-      n.state='toChart'; n.until=this.move(n,route(n.loc,cs),this.cfg.vs,HANDLE); n.loc=cs;
+      const pts=n.fromDesk?[spotXZ(n.loc),[-13.0,6.65],[CHART_SPOT.x,CHART_SPOT.z]]:route(n.loc,cs); n.fromDesk=false;
+      n.state='toChart'; n.until=this.move(n,pts,this.cfg.vs,HANDLE); n.loc=cs;
     }else this.nurseGoPat(n);
   }
   nurseGoPat(n){
@@ -642,27 +668,45 @@ class Sim{
     const ap=dedupe(pp.slice(0,-1).concat([spotXZ(T.nspot)]));
     n.mv={pts:ap,t0:this.t,t1,len:polyLen(ap),lead:0.7}; n.state='escort'; n.until=t1; n.loc=T.nspot;
   }
+  svcDur(p,i){ return svcTime(this.rS,this.meanOf(p,i)*(this.key(i)==='ai'?0.5:1),this.cfg.stations[i].cv) }   // Auto、IOP 各佔一半時間
   arrive(n){
-    const T=n.task, p=T.p, i=T.i, t=this.t, cv=this.cfg.stations[i].cv;
+    const T=n.task, p=T.p, i=T.i, t=this.t;
     this.place(p,spotXZ(T.target)); this.place(n,spotXZ(T.nspot)); p.spot=T.target;
-    const svc=()=>t+svcTime(this.rS,this.meanOf(p,i),cv);
     switch(T.kind){
-      case 'perform': p.state='serve'; n.state='svc'; n.until=svc(); break;
-      case 'stand':   p.state='serve'; p.withNurse=true; p.until=svc(); n.state='stand'; n.until=Infinity; break;
-      case 'optStand':{const a=this.st[i].units[T.j]; a.state='escExam'; a.until=svc(); p.state='serve'; n.state='stand'; n.until=Infinity; break;}
-      case 'drop2':   p.state='serve'; p.withNurse=false; p.until=svc(); this.nurseFree(n); break;
+      case 'perform': p.state='serve'; n.state='svc'; n.until=t+this.svcDur(p,i); break;
+      case 'stand':   p.state='serve'; p.withNurse=true; p.until=t+this.svcDur(p,i); n.state='stand'; n.until=Infinity; break;
+      case 'optStand':{ const w=T.asst, h=homeSpot(this,i,T.j);
+        w.task={p,i,j:T.j,kind:'perform',assist:true,phase:T.phase,target:T.target,nspot:h}; this.place(w,spotXZ(h)); w.loc=h;
+        w.state='svc'; w.until=t+this.svcDur(p,i); p.state='serve'; n.state='stand'; n.until=Infinity; break; }
+      case 'drop2':   p.state='serve'; p.withNurse=false; p.until=t+this.svcDur(p,i); this.nurseFree(n); break;
       case 'door':    p.state='door'; p.chartAt='doc'; this.nurseFree(n); break;
     }
     n.carry=this.carryCount(n);
   }
-  nurseFree(n){ n.task=null; const h=nurseHome(n.k); n.state='home'; n.until=this.move(n,route(n.loc,h),this.cfg.vs); n.loc=h; }   // 沒事就回護理站
+  /* Auto 量完：IOP 有空就換過去（Auto 讓給下一位）；沒空就在 Auto 等 */
+  aiNext(n){
+    const T=n.task, i=T.i, s=this.st[i], p=T.p;
+    if(s.units[1].p&&s.units[1].p!==p){ n.state='aiWait'; n.until=Infinity; if(!this.aiWaiters.includes(n)) this.aiWaiters.push(n); return; }
+    s.units[1].p=p; s.units[0].p=null; T.phase='iop'; T.j=1; p.slot=1;
+    const from=spotXZ(T.target); T.target=chairSpot(this,i,1); T.nspot=homeSpot(this,i,1);
+    const t1=this.move(p,[from,spotXZ(T.target)],this.cfg.vp); p.state='escort'; p.until=Infinity;
+    this.move(n,[spotXZ(n.loc),spotXZ(T.nspot)],this.cfg.vs); n.mv.t1=t1; n.state='escort'; n.until=t1; n.loc=T.nspot;
+    if(T.assist&&p.owner&&p.owner.state==='stand'){ const o=p.owner, sb=standbySpot(this,i,1); this.move(o,[spotXZ(o.loc),spotXZ(sb)],this.cfg.vs); o.loc=sb; }
+  }
+  aiResume(){ if(!this.aiWaiters.length) return; const i=this.idx('ai');
+    for(const w of [...this.aiWaiters]){ if(this.st[i].units[1].p) break; this.aiWaiters=this.aiWaiters.filter(x=>x!==w); this.aiNext(w); } }
+  nurseFree(n){
+    n.task=null;
+    if(n.role==='helper'){ this.helperFree(n); return; }
+    const h=n.role==='opt'?optHome(n.k):nurseHome(n.k); n.state='home'; n.until=this.move(n,route(n.loc,h),this.cfg.vs); n.loc=h;
+  }
   stopHome(n){ if(n.state!=='home') return; const [x,z]=interp(n.mv,this.t); n.loc={k:'pt',x,z}; n.state='idle'; n.until=Infinity; }
-  release(n,p){n.owned=n.owned.filter(x=>x!==p); p.ownerDone=true}
+  release(n,p){ n.owned=n.owned.filter(x=>x!==p); if(p.ownDomain){p.owner=null;p.ownDomain=null} else p.ownerDone=true; }
   nurseReturnChart(n,p){
     if(p.chartAt==='nurse'){ n.retP=p; n.task=null; n.state='retChart'; n.until=this.move(n,route(n.loc,CHART_SPOT),this.cfg.vs,HANDLE); n.loc=CHART_SPOT; }
     else { this.release(n,p); this.nurseFree(n); }
   }
-  /* 陪同中的病人做完一站：能直接帶去下一站就直接帶，否則回候診區等 */
+  /* 負責的人員陪病人做完一站：能直接帶去下一站就直接帶，否則病人回候診區等 */
   afterStep(p,i,from,n){
     this.st[i].served++;
     if(this.key(i)==='drop'){p.dilated=true;p.dilateUntil=this.t+p.dil;}
@@ -683,14 +727,24 @@ class Sim{
       case 'toChart': { const p=T.p; if(p.chartAt&&p.chartAt.d){const d=p.chartAt.d; d.escPend=d.escPend.filter(x=>x!==p);} p.chartAt='nurse'; n.carry=this.carryCount(n); this.nurseGoPat(n); break; }
       case 'toPat':   { const p=T.p, sp=this.pickup(p,T.i); this.escortTo(n,p,sp,T); break; }
       case 'escort':  this.arrive(n); break;
-      case 'svc':     { const p=T.p; this.st[T.i].units[T.j].p=null; this.afterStep(p,T.i,chairSpot(this,T.i,T.j),n); break; }
+      case 'svc': {
+        const p=T.p, i=T.i;
+        if(this.key(i)==='ai'&&T.phase!=='iop'){ this.aiNext(n); break; }
+        this.st[i].units[T.j].p=null;
+        const from=chairSpot(this,i,T.j);
+        if(this.isOptm(i)) p.optBy=n;
+        if(T.assist){ this.nurseFree(n); this.afterStep(p,i,from,p.owner); }
+        else this.afterStep(p,i,from,n);
+        break; }
+      case 'reserved': n.until=Infinity; break;
       case 'collect': { const p=n.retP; if(p.chartAt&&p.chartAt.d){const d=p.chartAt.d; d.escPend=d.escPend.filter(x=>x!==p);} p.chartAt='nurse'; n.carry=this.carryCount(n)+1;
         n.state='retChart'; n.until=this.move(n,route(n.loc,CHART_SPOT),this.cfg.vs,HANDLE); n.loc=CHART_SPOT; break; }
       case 'home': n.state='idle'; n.until=Infinity; break;
-      case 'retChart':{ const p=n.retP; n.retP=null; p.chartAt='counter'; this.release(n,p); this.nurseFree(n); n.carry=this.carryCount(n); break; }
+      case 'retChart':{ const p=n.retP; n.retP=null; p.chartAt='counter'; this.release(n,p); n.carry=this.carryCount(n); this.nurseFree(n); break; }
+      case 'backDesk':{ const ri=this.idx('reg'); this.st[ri].units[n.regJ].away=false; this.helpers=this.helpers.filter(h=>h!==n); break; }
     }
   }
-  nurseChores(){   // 空檔時去診間收回病歷、送回櫃台
+  nurseChores(){
     for(const n of this.nurses){ if(!isFree(n)||!n.collect.length) continue;
       this.stopHome(n);
       const p=n.collect.shift();
@@ -698,8 +752,9 @@ class Sim{
       else if(p.chartAt==='nurse') this.nurseReturnChart(n,p);
       else this.release(n,p);
     }
+    for(const h of [...this.helpers]) if(h.state==='idle'&&!h.owned.length&&(this.regNeedsStaff()||!this.helperWork())) this.helperBack(h);
   }
-  /* ---------- 掛號櫃台（電話優先；支援驗光的人不在櫃台） ---------- */
+  /* ---------- 掛號櫃台 ---------- */
   dispatchReg(i){
     const s=this.st[i], av=this.avail(i);
     for(let j=0;j<av&&this.phoneQ.length;j++){
@@ -714,98 +769,43 @@ class Sim{
       s.lastCall={id:p.id,desk:j+1,t:this.t};
     }
   }
-  /* ---------- 其他固定站：特檢、點藥、衛教、藥局；模式一的驗光室 ---------- */
+  /* ---------- 其他站：Auto/IOP、VA、特檢、點藥、衛教、藥局 ---------- */
   dispatchStatic(i){
-    const s=this.st[i], av=this.avail(i);
+    const s=this.st[i], key=this.key(i);
     for(const p of this.orderQ(i)){
-      let free=false; for(let j=0;j<av;j++){const u=s.units[j]; if(!u.p&&!u.call){free=true;break}} if(!free) break;
-      if(this.escStep(p,i)){ const n=this.nurseFor(p); if(!n) continue; const R=this.reserveFor(p,i); if(!R) break; this.takeQ(i,p); this.startEscort(n,p,i,R); continue; }
-      if(this.mode==='nurse'&&['opt','test','drop','edu'].includes(this.key(i))){   // 模式一：由任一位空閒護理師帶去並執行，做完病人自己回座
+      if(this.freeSlot(i)<0) break;
+      if(p.esc){ const n=this.nurseFor(p); if(!n) continue; const R=this.reserveFor(p,i); if(!R) break; this.takeQ(i,p); this.startEscort(n,p,i,R); continue; }
+      if(this.isOptm(i)){   // 驗光負責制：同一位人員做完 Auto/IOP 與 VA
+        let w; if(p.owner){ if(!isFree(p.owner)) continue; w=p.owner; } else { w=this.optPerformer(); if(!w) continue; }
+        const R=this.reserveFor(p,i); if(!R) break; this.takeQ(i,p); this.startEscort(w,p,i,{...R,domain:p.owner?null:OPT_DOMAIN}); continue; }
+      if(this.mode==='nurse'&&['test','drop','edu'].includes(key)){
         const n=this.anyNurse(); if(!n) break; const R=this.reserveFor(p,i); if(!R) break; this.takeQ(i,p); this.startEscort(n,p,i,{...R,temp:true}); continue; }
-      let j=0; for(;j<av;j++){const u=s.units[j]; if(!u.p&&!u.call) break}
+      const j=this.freeSlot(i);
       this.takeQ(i,p); const sp=this.pickup(p,i), u=s.units[j];
       u.p=p; p.slot=j; p.at=i; p.state='walkc'; p.until=this.move(p,route(sp,counterSpot(this,i,j)),this.cfg.vp);
       s.lastCall={id:p.id,desk:j+1,t:this.t};
     }
-    if(this.mode==='nurse'&&this.key(i)==='opt') this.tryCounterHelp(i);   // 護理師都在忙時，櫃台人員來支援驗光
+    if(key==='ai') this.tryCounterHelp(i);
   }
-  /* ---------- 驗光（模式二：專責驗光人員；兩種模式都可由櫃台支援） ---------- */
-  optFetch(a,p,i){
-    p.state='assigned'; a.pat=p; a.state='toChart';
-    a.until=this.move(a,a.helper&&a.fromDesk?[spotXZ(a.loc),[-13.0,6.65],[CHART_SPOT.x,CHART_SPOT.z]]:route(a.loc,CHART_SPOT),this.cfg.vs,HANDLE);
-    a.fromDesk=false; a.loc=CHART_SPOT; this.st[i].lastCall={id:p.id,desk:a.j+1,t:this.t};
-  }
+  /* ---------- 櫃台支援（Auto/IOP）：櫃台固定留 1 人，其餘人沒人掛號、沒電話、驗光人員都在忙時來幫忙 ---------- */
   regNeedsStaff(){const ri=this.idx('reg');return this.st[ri].queue.length>0||this.phoneQ.length>0}
-  dispatchOpt(i){
-    const s=this.st[i], av=this.avail(i);
-    for(const p of this.orderQ(i)){
-      const a=s.units.slice(0,av).find(x=>x.state==='idle');
-      if(p.esc){ if(!a) break; const n=this.nurseFor(p); if(!n) continue; const R=this.reserveFor(p,i); if(!R) break; this.takeQ(i,p); this.startEscort(n,p,i,R); continue; }
-      if(!a) continue;
-      this.takeQ(i,p); this.optFetch(a,p,i);
-    }
-    this.tryCounterHelp(i);
-  }
-  /* 空的驗光室：模式二＝驗光師用不到的房間；模式一＝沒有護理師在用的驗光室（借用時先佔住） */
-  freeOptRoom(i){
-    if(this.mode==='nurse'){ const s=this.st[i], av=this.avail(i); for(let r=0;r<av;r++){const u=s.units[r]; if(!u.p&&!u.call) return r} return -1; }
-    const used=new Set(this.helpers.map(h=>h.j)); for(let r=this.nUnits(i);r<this.cfg.optRooms;r++) if(!used.has(r)) return r; return -1;
-  }
-  holdRoom(i,r,p){ if(this.mode==='nurse') this.st[i].units[r].p=p; }
-  freeRoom(i,r){ if(this.mode==='nurse'&&this.st[i].units[r]) this.st[i].units[r].p=null; }
-  // 櫃台支援：櫃台固定留 1 人，其餘人沒人掛號、沒電話時來支援驗光（只幫非綠色通道的病人）
+  helperWork(){const i=this.idx('ai');return this.st[i].queue.some(p=>!p.esc&&!p.owner&&p.state==='wait')}
+  helperBack(h){ const ri=this.idx('reg'), [x,z]=staffXZ(this,ri,h.regJ);
+    h.state='backDesk'; h.task=null; h.until=this.move(h,[...route(h.loc,CHART_SPOT),[-13.0,6.65],[x,z]],this.cfg.vs); h.loc={k:'pt',x,z}; }
+  helperFree(h){ if(this.regNeedsStaff()||!this.helperWork()) this.helperBack(h); else { h.state='idle'; h.until=Infinity; } }
   tryCounterHelp(i){
     if(!this.cfg.counterHelp||this.regNeedsStaff()) return;
     const ri=this.idx('reg'), rs=this.st[ri], rav=this.avail(ri);
     for(const p of this.orderQ(i)){
-      if(p.esc||p.state!=='wait') continue;
-      const room=this.freeOptRoom(i);
-      if(room<0) break;
-      let rj=-1; for(let j=1;j<rav;j++){const u=rs.units[j]; if(!u.p&&!u.call&&!u.away){rj=j;break}}
-      if(rj<0) break;
-      const u=rs.units[rj]; u.away=true; this.helpN++;
-      const [x,z]=staffXZ(this,ri,rj), h={role:'opt',helper:true,regJ:rj,j:room,state:'idle',until:Infinity,pat:null,carry:0,loc:{k:'pt',x,z},fromDesk:true};
-      this.place(h,[x,z]); this.helpers.push(h);
-      this.takeQ(i,p); this.holdRoom(i,room,p); this.optFetch(h,p,i);
-    }
-  }
-  onOpt(a,i){
-    const c=this.cfg, p=a.pat, s=this.st[i];
-    switch(a.state){
-      case 'toChart': { a.carry=1; a.state='toPat'; const P=route(CHART_SPOT,p.spot); P.pop(); a.until=this.move(a,P,c.vs); break; }
-      case 'toPat': {
-        const sp=this.pickup(p,i), ch=chairSpot(this,i,a.j), home=homeSpot(this,i,a.j);
-        const pp=route(sp,ch), t1=this.move(p,pp,c.vp); p.state='escort'; p.until=Infinity; p.at=i; p.slot=a.j;
-        const ap=dedupe(pp.slice(0,-1).concat([spotXZ(home)])); a.mv={pts:ap,t0:this.t,t1,len:polyLen(ap),lead:0.7};
-        a.state='escort'; a.until=t1; a.loc=home; break; }
-      case 'escort': {
-        p.state='serve'; this.place(p,spotXZ(chairSpot(this,i,a.j))); this.place(a,spotXZ(homeSpot(this,i,a.j)));
-        a.state='exam'; a.until=this.t+svcTime(this.rS,this.meanOf(p,i),c.stations[i].cv); break; }
-      case 'exam': {
-        this.finishSvc(p,i,chairSpot(this,i,a.j)); a.pat=null; if(a.helper) this.freeRoom(i,a.j);
-        a.state='return'; a.until=this.move(a,route(homeSpot(this,i,a.j),CHART_SPOT),c.vs,HANDLE); a.loc=CHART_SPOT; break; }
-      case 'escExam': {      // 陪同護理師帶來的病人驗光完成
-        a.state='idle'; a.until=Infinity; a.pat=null; this.afterStep(p,i,chairSpot(this,i,a.j),p.owner); break; }
-      case 'return': {
-        a.carry=0;
-        const nextP=this.orderQ(i).find(q=>!q.esc);
-        if(a.helper){
-          if(!nextP||this.regNeedsStaff()){ const ri=this.idx('reg'), [x,z]=staffXZ(this,ri,a.regJ);
-            a.state='backDesk'; a.until=this.move(a,[[CHART_SPOT.x,CHART_SPOT.z],[-13.0,6.65],[x,z]],c.vs); a.loc={k:'pt',x,z}; break; }
-          const room=this.freeOptRoom(i);
-          if(room<0){ const ri=this.idx('reg'), [x,z]=staffXZ(this,ri,a.regJ);
-            a.state='backDesk'; a.until=this.move(a,[[CHART_SPOT.x,CHART_SPOT.z],[-13.0,6.65],[x,z]],c.vs); a.loc={k:'pt',x,z}; break; }
-          a.j=room; this.holdRoom(i,room,nextP);
-          this.takeQ(i,nextP); nextP.state='assigned'; a.pat=nextP; a.state='toChart'; a.until=this.t+HANDLE; this.place(a,spotXZ(CHART_SPOT));
-          s.lastCall={id:nextP.id,desk:a.j+1,t:this.t}; break;
-        }
-        if(a.j<this.avail(i)&&nextP){
-          this.takeQ(i,nextP); nextP.state='assigned'; a.pat=nextP; a.state='toChart'; a.until=this.t+HANDLE; this.place(a,spotXZ(CHART_SPOT));
-          s.lastCall={id:nextP.id,desk:a.j+1,t:this.t};
-        }else{ const h=homeSpot(this,i,a.j); a.state='home'; a.until=this.move(a,route(CHART_SPOT,h),c.vs); a.loc=h; }
-        break; }
-      case 'home': a.state='idle'; a.until=Infinity; break;
-      case 'backDesk': { const ri=this.idx('reg'); this.st[ri].units[a.regJ].away=false; this.helpers=this.helpers.filter(h=>h!==a); break; }
+      if(p.esc||p.owner||p.state!=='wait') continue;
+      if(this.freeSlot(i)<0) break;
+      if(this.optPerformer()) break;                       // 還有驗光人員（或護理師）有空，就不用櫃台支援
+      let h=this.helpers.find(x=>x.state==='idle');
+      if(!h){ let rj=-1; for(let j=1;j<rav;j++){const u=rs.units[j]; if(!u.p&&!u.call&&!u.away){rj=j;break}}
+        if(rj<0) break;
+        rs.units[rj].away=true; this.helpN++;
+        const [x,z]=staffXZ(this,ri,rj); h=this.newWorker('helper',rj,{k:'pt',x,z}); h.regJ=rj; h.fromDesk=true; this.helpers.push(h); }
+      const R=this.reserveFor(p,i); if(!R) break; this.takeQ(i,p); this.startEscort(h,p,i,{...R,domain:['ai']});
     }
   }
   /* ---------- 醫師＋助理（非陪同病人）／陪同護理師（陪同病人） ---------- */
@@ -838,7 +838,7 @@ class Sim{
       const p=d.cur; d.cur=null; d.state='idle'; d.until=Infinity;
       if(p.esc&&p.owner&&!p.ownerDone){ d.escPend.push(p); p.chartAt={d,spot:handoffSpot(this,i,d.j)}; } else if(this.mode!=='nurse') d.pending++;
       this.finishSvc(p,i,chairSpot(this,i,d.j));
-      if(p.esc&&p.owner&&!p.ownerDone&&!(p.to!==EXIT&&this.escStep(p,p.to))) p.owner.collect.push(p);   // 看完直接去藥局：護理師之後來收病歷
+      if(p.esc&&p.owner&&!p.ownerDone&&!(p.to!==EXIT&&this.escStep(p,p.to))) p.owner.collect.push(p);
     }
   }
   onAsst(a){
@@ -857,7 +857,7 @@ class Sim{
     }
   }
   surge(n){const add=[];for(let k=0;k<n;k++)add.push(this.t+k*0.4);this.arr=this.arr.slice(0,this.ai).concat(this.arr.slice(this.ai),add).sort((a,b)=>a-b);}
-  staffLeave(i,dur){ if(i==='asst') this.asstDown.push(this.t+dur); else if(i==='nurse') this.nurseDown.push(this.t+dur); else this.st[i].down.push(this.t+dur); }
+  staffLeave(i,dur){ if(i==='asst') this.asstDown.push(this.t+dur); else if(i==='nurse') this.nurseDown.push(this.t+dur); else if(i==='optstaff') this.optDown.push(this.t+dur); else this.st[i].down.push(this.t+dur); }
   reArrivals(){this.arr=this.arr.slice(0,this.ai).concat(genArrivals(this.cfg,this.rA,this.t));}
   rePhones(){this.phones=this.phones.slice(0,this.pi).concat(genPhones(this.cfg,this.rP,this.t));}
   isOver(){return this.t>=this.cfg.session && this.ai>=this.arr.length && this.active.length===0}
@@ -880,7 +880,7 @@ class Sim{
             phoneN:this.phoneN,phoneMissed:missed,phoneRing:this.phoneAns?this.phoneRing/this.phoneAns:0,
             phoneShare:rs.staffTime?this.phoneTime/rs.staffTime:0,phoneMin:this.phoneTime,
             maxArea:this.maxArea,maxStand:this.maxStand,maxDil:this.maxDil,standRate:(this.standN+this.seatN)?this.standN/(this.standN+this.seatN):0,
-            optWalkRate:(this.optWalk+this.optWork)?this.optWalk/(this.optWalk+this.optWork):0,
+            optWalkRate:(this.optWalk+this.optWork)?this.optWalk/(this.optWalk+this.optWork):0, optUtil:this.optAvailT?this.optBusy/this.optAvailT:0,
             docIdleRate:this.docAvailT?this.docIdle/this.docAvailT:0, asstUtil:this.asstAvailT?this.asstBusy/this.asstAvailT:0,
             nurseUtil:this.nurseAvailT?this.nurseBusy/this.nurseAvailT:0, nurseSplit:{svc:nAll?this.nurseSvc/nAll:0,stand:nAll?this.nurseStand/nAll:0,walk:nAll?this.nurseWalk/nAll:0},
             helpMin:this.helpT, helpN:this.helpN, staff:staffCount(this.cfg), mode:this.mode};
@@ -902,14 +902,13 @@ function capacity(c){
   const visit=(k,key)=>key==='reg'?1:key==='pha'?k.pha/100:key==='drop'?(k.dil>0?1:0):(k[key]>0?1:0);
   const out=c.stations.map((s,i)=>{
     const ch=chairSpot(S,i,0), walkIn=L(mid,ch)/vp, meanOf=k=>s.byCat?k[s.key]:s.mean;
-    let units=s.servers; if(s.key==='opt') units=m1?c.optRooms:Math.min(s.servers,c.optRooms);
+    const units=s.key==='ai'?1:s.servers;          // Auto、IOP 各 1 台串接：每台各佔一半時間，以單台計
     let work=0, vis=0, overSum=0;
-    mixv.forEach(k=>{const v=visit(k,s.key); if(!v)return; vis+=k.w*v; let over;
-      if(s.key==='opt'&&!m1&&!esc(k)) over=2*HANDLE+(L(CHART_SPOT,mid)-0.85+L(homeSpot(S,i,0),CHART_SPOT))/vs+walkIn;  // 驗光人員自己拿病歷、帶人
-      else if(s.key==='opt'&&!m1) over=walkIn+L(mid,ch)/vs;                                                           // 等陪同護理師把人帶來
-      else if(s.type==='doc') over=polyLen([spotXZ(doorSpot(S,i,0)),spotXZ(ch)])/vp+(c.prefetch?0:prepTime(c,S,i,mid));
+    mixv.forEach(k=>{const v=visit(k,s.key); if(!v)return; vis+=k.w*v; let over, m=meanOf(k);
+      if(s.key==='ai') m=m/2;
+      if(s.type==='doc') over=polyLen([spotXZ(doorSpot(S,i,0)),spotXZ(ch)])/vp+(c.prefetch?0:prepTime(c,S,i,mid));
       else over=walkIn;
-      work+=k.w*v*(meanOf(k)+over); overSum+=k.w*v*over;});
+      work+=k.w*v*(m+over); overSum+=k.w*v*over;});
     const phoneMin=(s.key==='reg'&&c.phoneMode==='counter')?(c.phoneRate||0)*(c.phoneMean||0):0;
     const cap=work>0?Math.max(0.01,units*60-phoneMin)/work:Infinity;
     return {name:s.name,key:s.key,cap,load:c.rate/cap,peakLoad:c.rate*peakF/cap,walk:vis?overSum/vis:0,visit:vis};
@@ -919,16 +918,24 @@ function capacity(c){
     const P=prepTime(c,S,di,mid), vis=mixv.reduce((a,k)=>a+(k.doc>0&&!esc(k)?k.w:0),0), cap=vis>0?c.assist*60/(P*vis):Infinity;
     if(vis>0) out.push({name:'醫師助理',key:'asst',cap,load:c.rate/cap,peakLoad:c.rate*peakF/cap,walk:P,visit:vis});
   }
-  // 陪同護理師：拿病歷、去接病人、陪走；模式一親自做驗光／特檢／點藥，模式二在旁陪同驗光、特檢；兩種模式都親自做衛教
+  const stepCost=(k,i,perform)=>{ const s=c.stations[i], to=s.type==='doc'?doorSpot(S,i,0):chairSpot(S,i,0), mean=s.byCat?k[s.key]:s.mean;
+    return 0.5*L(mid,to)/vs+L(mid,to)/vp+(perform?mean:0); };
+  const chartTrip=2*HANDLE+2*L(CHART_SPOT,mid)/vs;
+  // 驗光人員（模式二）：負責 Auto/IOP、VA（一般病人要拿／還病歷；白內障由陪同護理師帶來，只負責執行）
+  if(!m1){ let w=0, v=0;
+    mixv.forEach(k=>{ const steps=catRoute(c,k).filter(i=>['ai','opt'].includes(c.stations[i].key)); if(!steps.length) return; v+=k.w;
+      let x=esc(k)?0:chartTrip; steps.forEach(i=>{ x+=esc(k)?(c.stations[i].byCat?k[c.stations[i].key]:0):stepCost(k,i,true); }); w+=k.w*x; });
+    if(w>0){ const cap=c.optStaff>0?c.optStaff*60/w:0; out.push({name:'驗光人員',key:'optstaff',cap,load:cap?c.rate/cap:9,peakLoad:cap?c.rate*peakF/cap:9,walk:w,visit:v}); } }
+  // 護理師：陪同病人全程；模式一另外負責其他病人的 Auto/IOP、VA（負責制）與特檢、點藥（空閒護理師）
   const nN=m1?c.nurseN1:c.nurseN2; let nw=0, nv=0;
-  if(m1) mixv.forEach(k=>{ if(esc(k)) return;     // 模式一的一般、特殊回診：驗光、特檢由空閒護理師叫號執行（每次拿／還病歷）
-    catRoute(c,k).forEach(i=>{ const s=c.stations[i]; if(!['opt','test','drop','edu'].includes(s.key)) return; const to=chairSpot(S,i,0), mean=s.byCat?k[s.key]:s.mean;
-      nw+=k.w*(2*HANDLE+(L(CHART_SPOT,mid)+L(to,CHART_SPOT))/vs+0.3*L(mid,to)/vs+L(mid,to)/vp+mean); nv+=k.w*0; }); });
-  mixv.forEach(k=>{ if(!esc(k)) return; nv+=k.w; let w=2*HANDLE+2*L(CHART_SPOT,mid)/vs;
-    catRoute(c,k).forEach(i=>{ const s=c.stations[i]; if(s.key==='reg') return;
-      const to=s.type==='doc'?doorSpot(S,i,0):chairSpot(S,i,0), mean=s.byCat?k[s.key]:s.mean;
-      w+=0.5*L(mid,to)/vs+L(mid,to)/vp;
-      if(s.key==='edu'||(m1&&['opt','test','drop'].includes(s.key))||(!m1&&['opt','test'].includes(s.key))) w+=mean; });
+  if(m1) mixv.forEach(k=>{ if(esc(k)) return; const r=catRoute(c,k);
+    if(r.some(i=>['ai','opt'].includes(c.stations[i].key))) nw+=k.w*chartTrip;
+    r.forEach(i=>{ const key=c.stations[i].key;
+      if(['ai','opt'].includes(key)) nw+=k.w*stepCost(k,i,true);
+      else if(['test','drop','edu'].includes(key)) nw+=k.w*(chartTrip+stepCost(k,i,true)); }); });
+  mixv.forEach(k=>{ if(!esc(k)) return; nv+=k.w; let w=chartTrip;
+    catRoute(c,k).forEach(i=>{ const key=c.stations[i].key; if(key==='reg') return;
+      w+=stepCost(k,i,key==='edu'||(m1&&['ai','opt','test','drop'].includes(key))||(!m1&&['ai','opt','test'].includes(key))); });
     nw+=k.w*w; });
   if(nw>0){ const cap=nN>0?nN*60/nw:0; out.push({name:m1?'護理師':'陪同護理師',key:'nurse',cap,load:cap?c.rate/cap:9,peakLoad:cap?c.rate*peakF/cap:9,walk:nw,visit:nv}); }
   return out;
@@ -1067,7 +1074,8 @@ function buildScene(){
     const rooms=[]; for(let j=0;j<k;j++) rooms.push(deskA(sim,i,j));
     for(let j=0;j<k;j++){
       const a=rooms[j], w=Math.min(0.62,sp*0.36);
-      if(s.key==='opt'){ boxL(L,a-w,a+w,-0.37,0.37,0,0.85,'#ffffff','#e8e2f6'); boxL(L,a-0.25,a+0.05,-0.25,0.1,0.85,1.3,'#7d8b96'); const c=fw(L,a-0.33,1.05); stool(c[0],c[1],'#a58bd8'); }
+      if(s.key==='ai'){ boxL(L,a-w,a+w,-0.37,0.37,0,0.85,'#ffffff','#e8e2f6'); boxL(L,a-0.3,a+0.1,-0.3,0.15,0.85,1.4,j===0?'#7d8b96':'#5b7fa8',j===0?'#9aa7b2':'#7d9cc2'); const c=fw(L,a-0.33,1.05); stool(c[0],c[1],'#a58bd8'); }
+      if(s.key==='opt'){ boxL(L,a-w,a+w,-0.37,0.37,0,0.8,'#ffffff','#e8e2f6'); boxL(L,a-0.35,a+0.35,L.back+0.05,L.back+0.12,1.0,1.75,'#ffffff','#f2f2f2'); const c=fw(L,a-0.33,1.05); stool(c[0],c[1],'#a58bd8'); }
       if(s.key==='test'){ boxL(L,a-0.45,a+0.45,-0.45,0.35,0,0.85,'#ffffff','#dde8f0'); boxL(L,a-0.35,a+0.35,-0.4,0.15,0.85,1.45,'#cfd9e2','#9fb3c2'); const c=fw(L,a,1.05); stool(c[0],c[1],'#7fb6dd'); }
       if(s.key==='drop'){ boxL(L,a-0.4,a+0.4,-0.35,0.35,0,0.85,'#ffffff','#d8f0ee'); boxL(L,a+0.1,a+0.35,-0.2,0.1,0.85,1.0,'#ffffff'); const c=fw(L,a,1.05); stool(c[0],c[1],'#7fd0c8'); }
       if(s.key==='doc'){ boxL(L,a-0.62,a+0.62,-0.4,0.35,0,0.82,'#ffffff','#f7e3d6'); boxL(L,a-0.28,a+0.28,-0.32,-0.26,0.82,1.3,'#2b3a47'); const c=fw(L,a,1.05); stool(c[0],c[1],'#f2a27a');
@@ -1105,7 +1113,7 @@ const logoCv=document.createElement('canvas'); logoCv.width=560; logoCv.height=1
   g.strokeStyle='#ffffff';g.lineWidth=5;g.beginPath();g.ellipse(70,55,44,26,0,0,7);g.stroke();g.fillStyle='#ffffff';g.beginPath();g.arc(70,55,13,0,7);g.fill();
   g.fillStyle='#ffffff';g.font='700 46px "Microsoft JhengHei",sans-serif';g.textBaseline='middle';g.fillText('眼科診所',135,45);
   g.font='600 18px sans-serif';g.fillText('E Y E   C L I N I C',138,86);})();
-const DESK_WORD={reg:'櫃台',opt:'驗光室',test:'檢查室',drop:'點藥處',doc:'診間',edu:'衛教室',pha:'窗口'};
+const DESK_WORD={reg:'櫃台',ai:'號儀器',opt:'號位置',test:'檢查室',drop:'點藥處',doc:'診間',edu:'衛教室',pha:'窗口'};
 function drawBoard(){
   const g=boardCv.getContext('2d'), w=boardCv.width, h=boardCv.height, n=cfg.stations.length;
   g.fillStyle='#14202b'; g.fillRect(0,0,w,h);
@@ -1223,8 +1231,12 @@ const NAMES={reg:['淑惠','美華','佩珊','靜怡'],pha:['志明','建宏','�
 const pickName=(role,i)=>NAMES[role][i%NAMES[role].length];
 const nurseName=n=>pickName('nurse',n.k);
 function nurseJob(n){
-  const T=n.task, t=T&&T.p?ticketNo(T.p.id):'', st=T?STEP_NAME[cfg.stations[T.i].key]:'', r=n.retP?ticketNo(n.retP.id):'';
+  const T=n.task, t=T&&T.p?ticketNo(T.p.id):'', r=n.retP?ticketNo(n.retP.id):'';
+  const st=T?(cfg.stations[T.i].key==='ai'?(T.phase==='iop'?'量 IOP':'量 Auto'):STEP_NAME[cfg.stations[T.i].key]):'';
   switch(n.state){
+    case 'reserved':return '到儀器旁準備（等護理師帶病人來）';
+    case 'aiWait':  return `等 IOP 空出來（${t} 已量完 Auto）`;
+    case 'backDesk':return '回櫃台';
     case 'toChart': return `去病歷櫃拿 ${t} 的病歷`;
     case 'toPat':   return `到候診區接 ${t}`;
     case 'escort':  return T&&T.kind==='door'?`帶 ${t} 到診間門口`:`帶 ${t} 去${st}`;
@@ -1232,11 +1244,12 @@ function nurseJob(n){
     case 'stand':   return `在旁陪 ${t} ${st}`;
     case 'collect': return `去診間收 ${r} 的病歷`;
     case 'retChart':return `送 ${r} 的病歷回櫃台`;
-    case 'home':    return '回護理站待命';
+    case 'home':    return n.role==='nurse'?'回護理站待命':'回待命處';
   }
-  return n.owned.some(q=>q.state==='wait')?'待命（負責的病人在等檢查室）':'在護理站待命';
+  if(n.owned.some(q=>q.state==='wait')) return `待命（負責的 ${n.owned.filter(q=>q.state==='wait').map(q=>ticketNo(q.id)).join('、')} 在等${n.role==='nurse'?'檢查室':'下一關'}）`;
+  return n.role==='nurse'?'在護理站待命':'待命';
 }
-const IDLE_WORDS=['待命','空檔','在護理站待命','回護理站待命'];
+const IDLE_WORDS=['待命','空檔','在護理站待命','回護理站待命','回待命處'];
 function staffInfo(S){
   const tk=q=>q?ticketNo(q.id):'';
   const out=(name,role,color,icon,job,extra=[])=>({name,short:job,color,icon,lines:[[role,color],[`目前：${job}`,IDLE_WORDS.includes(job)?'#9aa6ae':'#2fa86c'],...extra]});
@@ -1249,11 +1262,10 @@ function staffInfo(S){
   if(S.kind==='doc'){ const d=sim.st[S.i].units[S.j];
     const job=!d?'空檔':d.state==='serve'?`看診中（${tk(d.cur)}）`:d.state==='enter'?`${tk(d.cur)} 進診間`:d.next?`等 ${tk(d.next)} 進來`:'空檔';
     return out(pickName('doc',S.j),`醫師・${S.j+1} 號診間`,'#f07a3a','🩺',job); }
-  if(S.kind==='opt'||S.kind==='helper'){ const a=S.a, t=tk(a.pat);
-    const W={toChart:`拿 ${t} 的病歷`,toPat:`到候診區接 ${t}`,escort:`帶 ${t} 去驗光`,exam:`幫 ${t} 驗光`,escExam:`幫 ${t} 驗光`,reserved:`等護理師帶 ${t} 來`,
-      return:'送病歷回櫃台',home:'回驗光室',backDesk:'回櫃台',idle:'待命'};
-    return S.kind==='helper'?out(pickName('reg',a.regJ),'櫃台人員（支援驗光）','#5b7cf0','📝',W[a.state]||'待命')
-                            :out(pickName('opt',a.j),`驗光師・${a.j+1} 號驗光室`,'#8f6ae8','👁️',W[a.state]||'待命'); }
+  if(S.kind==='opt'||S.kind==='helper'){ const w=S.a, job=nurseJob(w);
+    const own=w.owned.length?w.owned.map(q=>`${tk(q)}（${statusOf(q).short}）`).join('、'):'目前沒有';
+    return S.kind==='helper'?out(pickName('reg',w.regJ),'櫃台人員（支援 Auto/IOP）','#5b7cf0','📝',job)
+      :out(pickName('opt',w.k),`驗光人員・${w.k+1} 號`,'#8f6ae8','👁️',job,[[`負責的病人：${own}`,'#9aa6ae'],['同一位做完 Auto/IOP 與 VA','#9aa6ae']]); }
   if(S.kind==='asst'){ const a=S.a, T=a.task, t=T&&T.p?tk(T.p):'';
     const W={toChart:`拿 ${t} 的病歷`,toRoom:`把 ${t} 的病歷交給醫師`,toPat:`到候診區接 ${t}`,escort:`帶 ${t} 進診間`,toRoomRet:'去診間收病歷',toChartRet:'送病歷回櫃台',idle:'待命'};
     return out(pickName('asst',a.k),`醫師助理・${a.k+1} 號`,'#3fb0a8','🧑‍⚕️',W[a.state]||'待命'); }
@@ -1264,7 +1276,7 @@ function staffInfo(S){
   return out(pickName(S.kind,S.j),`${R[0]}・${S.j+1} 號`,R[1],R[2],job);
 }
 /* 病人目前在哪一關（號碼牌與資訊卡用） */
-const STEP_NAME={reg:'掛號',opt:'驗光',test:'特檢',drop:'點藥',doc:'看診',edu:'衛教',pha:'領藥'};
+const STEP_NAME={reg:'掛號',ai:'Auto/IOP',opt:'VA',test:'特檢',drop:'點藥',doc:'看診',edu:'衛教',pha:'領藥'};
 function statusOf(p){
   const nm=i=>STEP_NAME[cfg.stations[i]?.key]||'', full=i=>cfg.stations[i]?.name||'';
   switch(p.state){
@@ -1371,8 +1383,7 @@ function draw(dt){
 
   const pats=sim.active, movers=[];
   for(const p of pats){ animate(p,frameN); movers.push(p) }
-  const optI=SKEY('opt'), agentOpt=sim.isAgentOpt(optI);
-  if(agentOpt) sim.st[optI].units.forEach(a=>{ if(a.j<cfg.stations[optI].servers||a.state!=='idle'){animate(a,frameN);movers.push(a)} });
+  sim.opts.forEach(w=>{ if(w.k<sim.optCount()||!isFree(w)){animate(w,frameN);movers.push(w)} });
   sim.helpers.forEach(h=>{animate(h,frameN);movers.push(h)});
   sim.asst.forEach(a=>{ if(sim.mode!=='nurse'&&(a.k<cfg.assist||a.state!=='idle')){animate(a,frameN);movers.push(a)} });
   sim.nurses.forEach(n=>{ if(n.k<sim.nurseCount()||n.state!=='idle'){animate(n,frameN);movers.push(n)} });
@@ -1399,7 +1410,7 @@ function draw(dt){
     const staffed=s.key==='reg'||s.key==='pha'||(sim.mode!=='nurse'&&(s.key==='test'||s.key==='drop'));
     for(let j=0;j<k;j++){
       const off=j>=s.servers-down&&j<s.servers, removed=j>=s.servers, br=waveT*2+j+i;
-      if(s.type==='static'||s.key==='opt'){
+      if(s.type==='static'||s.type==='optm'){
         if(!staffed) continue;
         const su=sim.st[i].units[j];
         if(su&&su.away) continue;
@@ -1416,15 +1427,15 @@ function draw(dt){
       }
     }
   });
-  const LO=LAYOUT.opt;
-  if(agentOpt) for(const a of sim.st[optI].units){
-    if(!(a.j<cfg.stations[optI].servers||a.state!=='idle')) continue;
-    const ex=a.state==='exam'||a.state==='escExam';
-    const f=facing(a)||{back:ex?backTo(-LO.n[0],-LO.n[1]):backTo(LO.n[0],LO.n[1]),face:0};
-    add(a.wx,a.wz,{shirt:'#8f6ae8',pants:'#33404d',skin:'#f1cdb2',hair:'#5a3d2b',moving:a.moving,phase:a.phase,breath:waveT*2+a.j,back:f.back,face:f.face,glasses:'thin',badge:'#ffffff',chart:a.carry},0.05,{staff:{kind:'opt',a}});
+  const LO=LAYOUT.ai;
+  for(const w of sim.opts){        // 驗光人員（負責制：同一位做完 Auto/IOP 與 VA）
+    if(!(w.k<sim.optCount()||!isFree(w))) continue;
+    let f=facing(w);
+    if(!f){ const T=w.task, L=T?LAYOUT[cfg.stations[T.i].key]:LO; f={back:(w.state==='svc'||w.state==='aiWait'||w.state==='reserved')?backTo(-L.n[0],-L.n[1]):backTo(LO.n[0],LO.n[1]),face:0}; }
+    add(w.wx,w.wz,{shirt:'#8f6ae8',pants:'#33404d',skin:'#f1cdb2',hair:'#5a3d2b',moving:w.moving,phase:w.phase,breath:waveT*2+w.k,back:f.back,face:f.face,glasses:'thin',badge:'#ffffff',chart:w.carry},0.05,{staff:{kind:'opt',a:w}});
   }
   for(const h of sim.helpers){      // 櫃台人員支援驗光（櫃台制服）
-    const f=facing(h)||{back:h.state==='exam'?backTo(-LO.n[0],-LO.n[1]):backTo(LO.n[0],LO.n[1]),face:0};
+    const f=facing(h)||{back:h.state==='svc'||h.state==='aiWait'?backTo(-LO.n[0],-LO.n[1]):backTo(LO.n[0],LO.n[1]),face:0};
     add(h.wx,h.wz,{shirt:cfg.stations[SKEY('reg')].color,pants:'#33404d',skin:'#f1cdb2',hair:'#2b2420',moving:h.moving,phase:h.phase,breath:waveT*2,back:f.back,face:f.face,badge:'#ffffff',chart:h.carry},0.05,{staff:{kind:'helper',a:h}});
   }
   for(const n of sim.nurses){       // 陪同護理師
@@ -1660,7 +1671,9 @@ function suggestion(sm){
   const cp=capacity(cfg); let b=0; cp.forEach((x,i)=>{if(x.load>cp[b].load)b=i});
   const c2=JSON.parse(JSON.stringify(cfg)), c3=JSON.parse(JSON.stringify(cfg));
   let t;
-  if(cp[b].key==='nurse'){ if(c2.mode==='nurse')c2.nurseN1++;else c2.nurseN2++; const nb=capacity(c2).find(x=>x.key==='nurse');
+  if(cp[b].key==='optstaff'){ c2.optStaff++; const ob=capacity(c2).find(x=>x.key==='optstaff');
+    t=`<b>理論瓶頸：驗光人員</b>（負荷 ${Math.round(cp[b].load*100)}%）。增加 1 位，產能 ${cp[b].cap.toFixed(0)} → ${ob.cap.toFixed(0)} 人/時；或開啟櫃台支援 Auto/IOP。`; }
+  else if(cp[b].key==='nurse'){ if(c2.mode==='nurse')c2.nurseN1++;else c2.nurseN2++; const nb=capacity(c2).find(x=>x.key==='nurse');
     t=`<b>理論瓶頸：陪同護理師</b>（負荷 ${Math.round(cp[b].load*100)}%）。每位病人平均要佔用護理師約 ${cp[b].walk.toFixed(0)} 分鐘；增加 1 位護理師，產能 ${cp[b].cap.toFixed(0)} → ${nb.cap.toFixed(0)} 人/時。也可以縮短護理師在旁陪同的時間，或讓模式二的專責人員分擔。`; }
   else if(cp[b].key==='asst'){ c2.assist++; t=`<b>理論瓶頸：醫師助理</b>（負荷 ${Math.round(cp[b].load*100)}%）。助理每備妥一位病人約要 ${cp[b].walk.toFixed(1)} 分鐘來回走動；增加 1 位助理，產能 ${cp[b].cap.toFixed(0)} → ${capacity(c2)[b].cap.toFixed(0)} 人/時。`; }
   else{
@@ -1734,7 +1747,7 @@ function showSummary(sm,prev){
       <div class="kpi"><span>👥 總人力</span><b>${sm.staff.total}</b><em>${sm.mode==='nurse'?'模式一':'模式二'}</em></div>
       <div class="kpi"><span>每位人力服務病人數</span><b>${(sm.n/Math.max(1,sm.staff.total)).toFixed(1)}</b></div>
       <div class="kpi"><span>${sm.mode==='nurse'?'護理師親自執行占比':'陪同護理師忙碌率'}</span><b>${sm.mode==='nurse'?(sm.nurseSplit.svc*100).toFixed(0):(sm.nurseUtil*100).toFixed(0)}%</b><em>${sm.mode==='nurse'?`陪走 ${(sm.nurseSplit.walk*100).toFixed(0)}%`:`在旁陪同 ${(sm.nurseSplit.stand*100).toFixed(0)}%`}</em></div>
-      <div class="kpi"><span>🔁 櫃台支援驗光</span><b>${sm.helpN} 次</b><em>共 ${sm.helpMin.toFixed(0)} 分</em></div>
+      <div class="kpi"><span>🔁 櫃台支援 Auto/IOP</span><b>${sm.helpN} 次</b><em>共 ${sm.helpMin.toFixed(0)} 分</em></div>
       <div class="kpi"><span>📞 來電 / 漏接</span><b>${sm.phoneN} / <span style="color:${sm.phoneMissed?'var(--bad)':'inherit'}">${sm.phoneMissed}</span></b><em>${cfg.phoneMode==='counter'?'櫃台接':'專人接'}</em></div>
       <div class="kpi"><span>櫃台講電話占比</span><b>${(sm.phoneShare*100).toFixed(0)}%</b><em>共 ${sm.phoneMin.toFixed(0)} 分鐘</em></div>
       <div class="kpi"><span>平均響鈴（秒）</span><b>${(sm.phoneRing*60).toFixed(0)}</b></div>
@@ -1795,17 +1808,18 @@ function seg(id,opts,val){return `<div class="seg" id="${id}">${opts.map(([v,t])
 function stationNote(key){
   const m1=cfg.mode==='nurse';
   return {
-    reg:'一進門就看到的接待櫃台；叫號後病人自己走過來。病歷櫃在櫃台左側。櫃台人員還要不定時接電話。'+(cfg.counterHelp?`<br>🔁 <b>櫃台支援驗光</b>：櫃台固定留 1 人，其餘人在沒人等掛號、沒電話，而且${m1?'護理師都在忙':'驗光師都在忙'}時，去支援驗光（非綠色通道病人，需有空的驗光室）。`:''),
-    opt:m1?'<b>模式一</b>：由護理師親自驗光（白內障由負責的護理師；其他病人由空閒的護理師叫號）；驗光室數量見上方「作業模式」。':'驗光人員自己<b>到病歷櫃拿病歷</b> → 到候診區帶病人 → 驗光 → <b>病歷放回櫃台</b>。白內障病人由陪同護理師帶來、全程在旁。',
+    reg:'一進門就看到的接待櫃台；叫號後病人自己走過來。病歷櫃在櫃台左側。櫃台人員還要不定時接電話。'+(cfg.counterHelp?`<br>🔁 <b>櫃台支援 Auto/IOP</b>：櫃台固定留 1 人，其餘人在沒人等掛號、沒電話，而且${m1?'護理師都在忙':'驗光師都在忙'}時，去支援 Auto/IOP（非綠色通道病人；量完由驗光人員接手 VA）。`:''),
+    ai:'同一間有 <b>Auto、IOP 各 1 台</b>：先量 Auto 再量 IOP。量完 Auto 換到 IOP 時，Auto 就能讓下一位先量；IOP 還有人時就在 Auto 等。'+(m1?'由護理師執行。':'由驗光人員執行。'),
+    opt:'VA/VACC 室有幾個位置可以同時量。<b>同一位人員從 Auto/IOP 做到 VA</b>：量完 Auto/IOP 病人先回候診區，人員可以先去幫下一位做 Auto/IOP，VA 有空時再由原本那位叫回來。'+(m1?'（模式一由護理師負責）':'（白內障由陪同護理師帶來、在旁陪同）'),
     test:m1?'<b>模式一</b>：由陪同護理師親自操作儀器；人數＝<b>儀器台數</b>。':'OCT、視野、眼壓、角膜地形圖等，由檢查技術員操作（人數＝儀器台數）。白內障病人由陪同護理師帶來、在旁陪同。',
     drop:(m1?'<b>模式一</b>：陪同護理師親自點藥；人數＝點藥位數。':'點藥護理師點散瞳劑；白內障病人由陪同護理師帶來後先離開。')+'病人回候診區（任何空位都可以坐）等藥效，散瞳後戴上墨鏡。',
-    doc:'每位醫師旁固定 1 位<b>跟診護理師</b>。'+(m1?'只有白內障由<b>陪同護理師</b>帶到診間門口；其他病人<b>叫號後自己走進來</b>。':'一般、特殊回診病人由<b>助理</b>拿病歷、帶進診間；白內障病人由<b>陪同護理師</b>帶進來。')+'⚡白內障（綠色通道）在驗光、特檢、點藥、看診都優先。',
+    doc:'每位醫師旁固定 1 位<b>跟診護理師</b>。'+(m1?'只有白內障由<b>陪同護理師</b>帶到診間門口；其他病人<b>叫號後自己走進來</b>。':'一般、特殊回診病人由<b>助理</b>拿病歷、帶進診間；白內障病人由<b>陪同護理師</b>帶進來。')+'⚡白內障（綠色通道）在 Auto/IOP、VA、特檢、點藥、看診都優先。',
     edu:'白內障病人看完診，等<b>原本的陪同護理師</b>來做衛教諮詢（手術說明、自費項目、排刀），再去藥局。這裡設定的是<b>衛教室數</b>。',
     pha:'緊鄰掛號櫃台、靠近出入口；叫號後病人自己走過來，拿完藥直接從同一個門離開。'
   }[key];
 }
-function staffLabel(key){const m1=cfg.mode==='nurse';return {doc:'醫師數',opt:'驗光人員',test:m1?'檢查儀器':'技術員(=儀器)',drop:m1?'點藥位':'點藥護理師',edu:'衛教室數',pha:'藥師',reg:'櫃台人員'}[key]||'人員數'}
-const CAT_FIELDS=[['share','占比%'],['opt','驗光'],['test','特檢'],['dil','散瞳等'],['doc','看診'],['edu','衛教'],['pha','拿藥%']];
+function staffLabel(key){const m1=cfg.mode==='nurse';return {doc:'醫師數',opt:'VA 位置',test:m1?'檢查儀器':'技術員(=儀器)',drop:m1?'點藥位':'點藥護理師',edu:'衛教室數',pha:'藥師',reg:'櫃台人員'}[key]||'人員數'}
+const CAT_FIELDS=[['share','占比%'],['ai','Auto/IOP'],['opt','VA'],['test','特檢'],['dil','散瞳等'],['doc','看診'],['edu','衛教'],['pha','拿藥%']];
 
 /* ---------- 設定檔：多組儲存＋自動記住上次 ---------- */
 const PRESET_KEY='clinicSim.presets.v1', LAST_KEY='clinicSim.last.v1';
@@ -1900,7 +1914,7 @@ function renderParams(){
         ?'<b>模式一</b>：由<b>護理師</b>親自做驗光、特檢、點藥，不需要驗光人員、技術員、助理。<br>・<b>⚡白內障</b>：同一位護理師負責到底——拿病歷、帶去各站並執行、帶進診間；散瞳時護理師可先去照顧別人，藥效到了由同一位接回。<br>・<b>一般、特殊回診、學童</b>：驗光、特檢、點藥由任一位空閒護理師叫號、帶去並執行，做完自己回候診區；看診叫號後<b>自己走進診間</b>。'
         :'<b>模式二</b>：驗光、特檢、點藥由<b>專責人員</b>執行，助理帶病人進診間。只有<b>⚡白內障（綠色通道）</b>由陪同護理師全程陪同（驗光、特檢時在旁），並在看診後做衛教。'}</div>
       ${slider('nurseN','陪同護理師',1,12,1,cfg.mode==='nurse'?cfg.nurseN1:cfg.nurseN2,' 人')}
-      ${slider('optRooms','驗光室數',1,8,1,cfg.optRooms,' 間')}
+      ${cfg.mode==='spec'?slider('optStaff','驗光人員',1,8,1,cfg.optStaff,' 人'):''}
       <div class="row"><label>櫃台支援驗光</label><div style="grid-column:2/4">${seg('counterHelp',[['true','開啟'],['false','關閉']],cfg.counterHelp)}</div></div>
       <div class="hint" id="staffHint"></div>
     </div>
@@ -1928,7 +1942,7 @@ function renderParams(){
     ${cfg.stations.map((s,i)=>`
     <div class="card">
       <h3><span class="dot" style="background:${s.color}"></span>${s.icon} ${s.name}<span class="cap" id="cap${i}"></span></h3>
-      ${s.key==='opt'&&cfg.mode==='nurse'?'':slider('sv'+i,staffLabel(s.key),1,{doc:4,edu:3,drop:3,pha:3,reg:4,test:4,opt:8}[s.key]||10,1,s.servers,s.key==='edu'?' 間':' 人')}
+      ${s.key==='ai'?'<div class="hint" style="margin:2px 0 6px">儀器：Auto 1 台、IOP 1 台（固定）</div>':slider('sv'+i,staffLabel(s.key),1,{doc:4,edu:3,drop:3,pha:3,reg:4,test:4,opt:4}[s.key]||10,1,s.servers,s.key==='edu'?' 間':s.key==='opt'?' 位':' 人')}
       ${s.byCat?'':slider('mn'+i,'平均服務',0.5,30,0.5,s.mean,' 分')}
       <div class="row"><label>時間變異</label><div style="grid-column:2/4">${seg('cv'+i,[['低','低（很固定）'],['中','中'],['高','高（差很多）']],s.cv)}</div></div>
       ${s.key==='doc'?`
@@ -1958,8 +1972,7 @@ function renderParams(){
   bind('phoneRate',v=>{cfg.phoneRate=v;sim.rePhones()},' 通');
   bind('phoneMean',v=>{cfg.phoneMean=v},' 分');
   bind('nurseN',v=>{if(cfg.mode==='nurse')cfg.nurseN1=v;else cfg.nurseN2=v},' 人');
-  bind('optRooms',v=>{cfg.optRooms=v; const oi=SKEY('opt'); if(cfg.stations[oi].servers>v){cfg.stations[oi].servers=v;}},' 間');
-  const oR=document.getElementById('optRooms'); if(oR) oR.onchange=()=>{renderParams();rerun()};
+  bind('optStaff',v=>{cfg.optStaff=v},' 人');
   document.getElementById('mode').onclick=e=>{const v=e.target.dataset.v;if(!v||v===cfg.mode)return;cfg.mode=v;sweepResult=null;renderParams();renderStress();rerun();say(v==='nurse'?'切換到模式一：護理師全程陪同。':'切換到模式二：專責人員。')};
   const ch=document.getElementById('counterHelp'); if(ch) ch.onclick=e=>{const v=e.target.dataset.v;if(!v)return;cfg.counterHelp=v==='true';segOn('counterHelp',v);renderParams()};
   document.getElementById('profile').onclick=e=>{const v=e.target.dataset.v;if(!v)return;cfg.profile=v;sim.reArrivals();segOn('profile',v);updateCaps()};
@@ -2016,6 +2029,7 @@ function renderStress(){
           ${cfg.stations.map((s,i)=>`<option value="${i}" ${s.key==='doc'?'selected':''}>${s.name}</option>`).join('')}
           ${cfg.mode==='spec'?'<option value="asst">醫師助理</option>':''}
           <option value="nurse">陪同護理師</option>
+          ${cfg.mode==='spec'?'<option value="optstaff">驗光人員</option>':''}
         </select>
         <select id="leaveDur" style="padding:8px;border-radius:10px;border:1px solid var(--line);font-family:inherit">
           <option value="10">10 分</option><option value="15" selected>15 分</option><option value="30">30 分</option><option value="60">60 分</option>
@@ -2036,8 +2050,8 @@ function renderStress(){
   document.getElementById('surge10').onclick=()=>{sim.surge(10);say('🚌 突然湧入 10 位病人！')};
   document.getElementById('surge20').onclick=()=>{sim.surge(20);say('🚌 突然湧入 20 位病人！')};
   document.getElementById('leaveBtn').onclick=()=>{const v=document.getElementById('leaveSt').value, d=+document.getElementById('leaveDur').value;
-    const i=v==='asst'||v==='nurse'?v:+v, nm=v==='asst'?'醫師助理':v==='nurse'?'陪同護理師':cfg.stations[i].name;
-    if((i==='asst'?sim.availAsst():i==='nurse'?sim.availNurse():sim.avail(i))<=0){say('這站已經沒人可以暫離了！');return}
+    const i=['asst','nurse','optstaff'].includes(v)?v:+v, nm=v==='asst'?'醫師助理':v==='nurse'?'陪同護理師':v==='optstaff'?'驗光人員':cfg.stations[i].name;
+    if((i==='asst'?sim.availAsst():i==='nurse'?sim.availNurse():i==='optstaff'?sim.availOpt():sim.avail(i))<=0){say('這站已經沒人可以暫離了！');return}
     sim.staffLeave(i,d); say(`🚶 ${nm} 1 位人員暫離 ${d} 分鐘。`)};
   const t=document.getElementById('tgt'), m=document.getElementById('smax');
   t.oninput=()=>{sweepTarget=+t.value;document.getElementById('tgt-o').textContent=t.value+' 分';drawChart()};
@@ -2050,10 +2064,10 @@ function renderCapacity(){
   const cp=capacity(cfg), b=bottleneck(cfg);
   el.innerHTML=cp.map((c,i)=>`
     <div style="margin:4px 0 10px">
-      <div style="display:flex;font-size:13px"><b>${c.key==='asst'?'🧑‍⚕️':c.key==='nurse'?'👩‍⚕️':cfg.stations[i].icon} ${c.name}</b>
+      <div style="display:flex;font-size:13px"><b>${c.key==='asst'?'🧑‍⚕️':c.key==='nurse'?'👩‍⚕️':c.key==='optstaff'?'👓':cfg.stations[i].icon} ${c.name}</b>
         <span style="margin-left:auto;color:${loadColor(c.load)};font-weight:700">負荷 ${Math.round(c.load*100)}%</span></div>
       <div class="bar"><i style="width:${Math.min(100,c.load*100)}%;background:${loadColor(c.load)}"></i></div>
-      <div class="hint" style="margin:3px 0 0">產能 ${isFinite(c.cap)?c.cap.toFixed(1):'∞'} 人/時　${(c.visit*100).toFixed(0)}% 病人經過　${c.key==='asst'?`每位備妥 ${c.walk.toFixed(1)} 分`:c.key==='nurse'?`每位到院病人約 ${c.walk.toFixed(1)} 分`:`每位含走動 ${c.walk.toFixed(1)} 分`}${cfg.profile==='peak'?`　尖峰負荷 <b style="color:${loadColor(c.peakLoad)}">${Math.round(c.peakLoad*100)}%</b>`:''}</div>
+      <div class="hint" style="margin:3px 0 0">產能 ${isFinite(c.cap)?c.cap.toFixed(1):'∞'} 人/時　${(c.visit*100).toFixed(0)}% 病人經過　${c.key==='asst'?`每位備妥 ${c.walk.toFixed(1)} 分`:(c.key==='nurse'||c.key==='optstaff')?`每位到院病人約 ${c.walk.toFixed(1)} 分`:`每位含走動 ${c.walk.toFixed(1)} 分`}${cfg.profile==='peak'?`　尖峰負荷 <b style="color:${loadColor(c.peakLoad)}">${Math.round(c.peakLoad*100)}%</b>`:''}</div>
     </div>`).join('')+
     `<div class="hint" style="color:var(--ink)">整體理論上限 = 最弱的一環：<b>${b.name}</b>，約 <b>${b.cap.toFixed(0)} 人/時</b>。目前來客 ${cfg.rate} 人/時。<br>💧 散瞳中平均約 ${dilSeats(cfg).toFixed(1)} 人同時坐在候診區（不耗人力，但佔座位、拉長停留時間）。</div>`;
 }
@@ -2119,7 +2133,6 @@ const NURSE_WORD={idle:'待命',toChart:'拿病歷',toPat:'去接病人',escort:
 function renderData(){
   const el=document.getElementById('tab-data'), sm=sim.summary(), a=sim.areaCount();
   const bins=[[0,15],[15,30],[30,45],[45,60],[60,90],[90,1e9]], cnt=bins.map(([x,y])=>sm.stays.filter(v=>v>=x&&v<y).length), mx=Math.max(1,...cnt);
-  const optI=SKEY('opt');
   const inCat=cfg.cats.map((c,ci)=>sim.active.filter(p=>p.cat===ci).length);
   el.innerHTML=`
     <div class="sec">⏱ 停留時間拆解（已離院病人）</div>
@@ -2135,12 +2148,12 @@ function renderData(){
       <div class="kv"><span>👩‍⚕️ 陪同護理師忙碌率</span><b style="color:${loadColor(sm.nurseUtil)}">${(sm.nurseUtil*100).toFixed(0)}%</b></div>
       <div class="kv" style="padding-left:18px;color:var(--sub)"><span>親自執行 ${(sm.nurseSplit.svc*100).toFixed(0)}%・在旁陪同 ${(sm.nurseSplit.stand*100).toFixed(0)}%・走路/拿病歷 ${(sm.nurseSplit.walk*100).toFixed(0)}%</span></div>
       ${sim.mode==='spec'?`<div class="kv"><span>🧑‍⚕️ 助理忙碌率</span><b style="color:${loadColor(sm.asstUtil)}">${(sm.asstUtil*100).toFixed(0)}%</b></div>
-      <div class="kv"><span>👁️ 驗光人員走動/拿病歷占比</span><b>${(sm.optWalkRate*100).toFixed(0)}%</b></div>
-      `:''}<div class="kv"><span>🔁 櫃台支援驗光</span><b>${sm.helpN} 次・${sm.helpMin.toFixed(0)} 分</b></div>
+      <div class="kv"><span>👁️ 驗光人員忙碌率（走動/拿病歷占 ${(sm.optWalkRate*100).toFixed(0)}%）</span><b style="color:${loadColor(sm.optUtil)}">${(sm.optUtil*100).toFixed(0)}%</b></div>
+      `:''}<div class="kv"><span>🔁 櫃台支援 Auto/IOP</span><b>${sm.helpN} 次・${sm.helpMin.toFixed(0)} 分</b></div>
       <div class="kv"><span>📞 櫃台講電話占比（來電 ${sm.phoneN}／漏接 ${sm.phoneMissed}）</span><b style="color:${sm.phoneShare>0.15?'var(--bad)':'inherit'}">${(sm.phoneShare*100).toFixed(0)}%</b></div>
       <div class="hint">陪同護理師：${sim.nurses.slice(0,sim.nurseCount()).map(x=>`${nurseName(x)}：${nurseJob(x)}（負責 ${x.owned.length} 位）`).join('、')}
       ${sim.mode==='spec'?`<br>助理：${sim.asst.slice(0,cfg.assist).map((x,k)=>`${k+1}號 ${ASST_WORD[x.state]||x.state}`).join('、')}<br>
-      驗光人員：${sim.st[optI].units.slice(0,cfg.stations[optI].servers).map((x,k)=>`${k+1}號 ${OPT_WORD[x.state]||x.state}`).join('、')}`:''}${sim.helpers.length?`<br>櫃台支援中：${sim.helpers.map(h=>pickName('reg',h.regJ)).join('、')}`:''}</div>
+      驗光人員：${sim.opts.slice(0,sim.optCount()).map(x=>`${pickName('opt',x.k)}：${nurseJob(x)}（負責 ${x.owned.length} 位）`).join('、')}`:''}${sim.helpers.length?`<br>櫃台支援中：${sim.helpers.map(h=>pickName('reg',h.regJ)).join('、')}`:''}</div>
     </div>
     <div class="sec">候診區</div>
     <div class="card">
