@@ -20,6 +20,10 @@ button{font-family:inherit;cursor:pointer;border:0;background:none;color:inherit
 #brand h1{margin:0;font-size:22px;letter-spacing:2px}
 #brand .tag{font-size:12.5px;color:var(--sub);margin-top:3px}
 #brand .live{display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--ok);margin-right:5px;box-shadow:0 0 0 3px rgba(47,168,108,.2)}
+#catBar{left:16px;top:88px;padding:6px 12px;border-radius:14px;display:flex;align-items:center;gap:12px;font-size:12px;white-space:nowrap}
+#catBar .ttl{color:var(--sub);font-weight:700}
+#catBar b{font-size:14px;font-variant-numeric:tabular-nums;margin-left:3px}
+@media (max-width:1350px){ #catBar{top:154px} }
 #stats{left:50%;transform:translateX(-62%);top:14px;padding:6px 8px 6px 12px;display:flex;align-items:center;gap:0;border-radius:18px;white-space:nowrap;transition:transform .35s}
 body.sideClosed #stats{transform:translateX(-50%)}
 .stat{text-align:center;padding:0 9px;line-height:1.25}
@@ -129,7 +133,10 @@ table.cat input:focus{outline:2px solid #9fd3d8}
   #moreMenu .tb{text-align:left;padding:10px 14px;font-size:14.5px}
   #moreMenu .tb.on{background:var(--dark);color:#fff}
   #camhint{bottom:70px;left:8px;font-size:11px}
-  #butler{left:8px;right:8px;width:auto;top:118px;bottom:auto;height:auto;padding:8px 12px;opacity:0;transform:translateY(-8px);pointer-events:none;transition:opacity .3s,transform .3s;z-index:7}
+  #catBar{left:8px;right:8px;top:116px!important;padding:5px 10px;gap:0;justify-content:space-between;font-size:11px;border-radius:12px}
+  #catBar .ttl{display:none}
+  #catBar b{font-size:13px}
+  #butler{left:8px;right:8px;width:auto;top:152px;bottom:auto;height:auto;padding:8px 12px;opacity:0;transform:translateY(-8px);pointer-events:none;transition:opacity .3s,transform .3s;z-index:7}
   #butler.show{opacity:1;transform:none}
   #butler .face{width:32px;height:32px;font-size:11px}
   #butler .msg{white-space:normal;max-width:none;font-size:13px}
@@ -151,6 +158,7 @@ table.cat input:focus{outline:2px solid #9fd3d8}
   </div>
 </div>
 
+<div class="panel" id="catBar" title="目前院內各類病人人數（顏色＝號碼牌顏色）"></div>
 <div class="panel" id="stats">
   <div class="stat"><b id="sIn">0</b><span>院內人數</span></div>
   <div class="stat mhide"><b id="sArea">0</b><span>候診/座位</span></div>
@@ -1166,6 +1174,26 @@ function drawPerson(x,y,u,o){
   ctx.restore();
 }
 function waitColor(m){return m<10?'#2fa86c':m<25?'#e8962a':'#e0483f'}
+/* 病人目前在哪一關（號碼牌與資訊卡用） */
+const STEP_NAME={reg:'掛號',opt:'驗光',test:'特檢',drop:'點藥',doc:'看診',edu:'衛教',pha:'領藥'};
+function statusOf(p){
+  const nm=i=>STEP_NAME[cfg.stations[i]?.key]||'', full=i=>cfg.stations[i]?.name||'';
+  switch(p.state){
+    case 'walk':
+      if(p.to===EXIT) return {short:'離院中',text:'看完了，正在離開',color:'#9aa6ae'};
+      if(p.ri===0) return {short:'抽號→候診',text:`剛進門，抽號後到候診區（第一關：${nm(p.to)}）`,color:'#9aa6ae'};
+      return {short:`回座→等${nm(p.to)}`,text:`走回候診區，下一關：${full(p.to)}`,color:'#9aa6ae'};
+    case 'wait': { const w=Math.round(sim.t-p.qStart); return {short:`等${nm(p.at)} ${w}分`,text:`在候診區等「${full(p.at)}」叫號，已等 ${w} 分`,color:waitColor(w)}; }
+    case 'assigned': return {short:`${nm(p.at)}已叫號`,text:`「${full(p.at)}」已叫到，等人員來帶`,color:'#5b8ff0'};
+    case 'walkc': return {short:`前往${nm(p.at)}`,text:`走去「${full(p.at)}」`,color:'#5b8ff0'};
+    case 'escort': return {short:`前往${nm(p.at)}`,text:`被帶往「${full(p.at)}」`,color:'#5b8ff0'};
+    case 'door': return {short:'診間門口',text:'在診間門口等醫師',color:'#e8962a'};
+    case 'enter': return {short:'進診間',text:'走進診間',color:'#5b8ff0'};
+    case 'serve': return {short:`${nm(p.at)}中`,text:`正在「${full(p.at)}」`,color:'#2fa86c'};
+    case 'dilate': { const r=Math.max(0,Math.ceil(p.dilateUntil-sim.t)); return {short:`散瞳 剩${r}分`,text:`散瞳等藥效，還要 ${r} 分（下一關：${full(p.to)}）`,color:'#2fa8a0'}; }
+  }
+  return {short:'',text:'',color:'#9aa6ae'};
+}
 
 /* ---------- 位置插值與朝向 ---------- */
 function interp(mv,T){
@@ -1347,12 +1375,18 @@ function draw(dt){
       ctx.drawImage(img,0,0); ctx.restore();
     }
   }
-  if(showTags){
-    for(const it of items){ if(it.t!==1||!it.p) continue; const p=it.p;
-      const txt=ticketNo(p.id)+' '+cfg.cats[p.cat].name+' · '+Math.round(sim.t-p.arr)+'分';
-      ctx.font='600 10.5px "Microsoft JhengHei",sans-serif'; const w=ctx.measureText(txt).width+8, ty=it.y-it.u*(it.o.scale||1)*(it.o.seated?5.0:5.4)-(it.o.dropTimer!=null?it.u*1.6:0);
-      ctx.fillStyle='rgba(255,255,255,.92)'; rr(it.x-w/2,ty-13,w,13,4); ctx.fill();
-      ctx.fillStyle='#2a3946'; ctx.textAlign='center'; ctx.textBaseline='middle'; ctx.fillText(txt,it.x,ty-6); }
+  // 找出滑鼠（或手指點）所在的病人：取畫在最上層的那一位
+  let hovP=null;
+  if(mouse) for(const it of items){ if(it.t!==1||!it.p) continue; const u=it.u*(it.o.scale||1);
+    if(mouse.x>=it.x-u*1.5&&mouse.x<=it.x+u*1.5&&mouse.y>=it.y-u*(it.o.seated?4.9:5.3)&&mouse.y<=it.y+u*0.5) hovP=it; }
+  if(showTags||hovP){
+    for(const it of items){ if(it.t!==1||!it.p) continue; if(!showTags&&it!==hovP) continue; const p=it.p, cat=cfg.cats[p.cat], S=statusOf(p);
+      const txt=`${ticketNo(p.id)} ${S.short}`;
+      ctx.font='600 10.5px "Microsoft JhengHei",sans-serif'; const w=ctx.measureText(txt).width+16, ty=it.y-it.u*(it.o.scale||1)*(it.o.seated?5.0:5.4)-(it.o.dropTimer!=null?it.u*1.6:0);
+      ctx.fillStyle='rgba(255,255,255,.94)'; rr(it.x-w/2,ty-14,w,14,4); ctx.fill();
+      ctx.fillStyle=cat.color; rr(it.x-w/2,ty-14,4,14,[4,0,0,4]); ctx.fill();
+      ctx.fillStyle=S.color; ctx.beginPath(); ctx.arc(it.x+w/2-6,ty-7,2.6,0,7); ctx.fill();
+      ctx.fillStyle='#2a3946'; ctx.textAlign='center'; ctx.textBaseline='middle'; ctx.fillText(txt,it.x-2,ty-6.5); }
   }
   // 標籤：平常只顯示名稱＋狀態小燈；滑鼠移到名稱上才顯示等候資訊
   const cap=capacity(cfg); let tip=null; hoverAny=false;
@@ -1387,6 +1421,15 @@ function draw(dt){
       tip={x,y:y+14,title:'🪑 候診區',color:'#4f8f8a',lines:[[`坐著 ${a.seated} / ${cfg.seats} 座`,acol],[`散瞳等藥效中 ${dl} 人`,'#2fa8a0'],[`站著等 ${a.standing} 人`,full?'#e0483f':'#9aa6ae']]};
     const r=label.last; ctx.fillStyle=acol; ctx.strokeStyle='#fff'; ctx.lineWidth=2; ctx.beginPath(); ctx.arc(r.x1-3,r.y0+3,5,0,7); ctx.fill(); ctx.stroke();
   });
+  if(!tip&&hovP){        // 滑到病人身上：顯示這位病人的資訊卡
+    const p=hovP.p, cat=cfg.cats[p.cat], S=statusOf(p), u=hovP.u*(hovP.o.scale||1);
+    ctx.strokeStyle='#ffffff'; ctx.lineWidth=2.5; ctx.beginPath(); ctx.ellipse(hovP.x,hovP.y,u*1.7,u*0.7,0,0,7); ctx.stroke();
+    const steps=p.route.map((i,k)=>(k<p.ri?'✓':k===p.ri&&p.to!==EXIT?'▶':'')+STEP_NAME[cfg.stations[i].key]).join(' → ');
+    const lines=[[`${cat.name}${cat.green?'・⚡綠色通道':''}${p.dilated?'・已散瞳':''}`,cat.color],[`目前：${S.text}`,S.color],
+      [`已停留 ${Math.round(sim.t-p.arr)} 分・累計等叫號 ${Math.round(p.wait+((p.state==='wait'||p.state==='assigned')?sim.t-p.qStart:0))} 分`,'#9aa6ae'],[steps,'#9aa6ae']];
+    if(p.owner&&!p.ownerDone) lines.push([`陪同護士 ${p.owner.k+1} 號（${NURSE_WORD[p.owner.state]||''}）`,'#ff7eb0']);
+    tip={x:hovP.x,y:hovP.y+4,title:`🎫 ${ticketNo(p.id)}`,color:cat.color,lines}; hoverAny=true;
+  }
   if(tip) tipCard(tip.x,tip.y,tip.title,tip.lines,tip.color);
   cv.style.cursor=ptrs.size?'':(hoverAny?'pointer':'');
 }
@@ -1455,6 +1498,9 @@ function hud(){
   const ar=document.getElementById('sArea'); ar.textContent=(a.seated+a.standing)+'/'+cfg.seats; ar.style.color=a.standing?'var(--bad)':'inherit';
   document.getElementById('sDil').textContent=sim.dilCount();
   document.getElementById('sDone').textContent=sm.n;
+  const cc=cfg.cats.map((c,ci)=>sim.active.filter(p=>p.cat===ci).length);
+  document.getElementById('catBar').innerHTML=`<span class="ttl">院內病人</span>`+
+    cfg.cats.map((c,ci)=>`<span><span class="cdot" style="background:${c.color}"></span>${c.name}<b>${cc[ci]}</b></span>`).join('');
   document.getElementById('sAvg').textContent=sm.n?sm.avg.toFixed(1):'–';
   document.getElementById('sP90').textContent=sm.n?sm.p90.toFixed(0):'–';
   let longest=0; sim.st.forEach(s=>{if(s.queue.length)longest=Math.max(longest,sim.t-s.queue[0].qStart)});
