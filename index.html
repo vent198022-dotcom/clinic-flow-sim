@@ -1344,7 +1344,7 @@ function staffInfo(S){
   // 固定櫃台：掛號、藥局、特檢技術員、點藥護理師
   const u=sim.st[S.i].units[S.j], q=u&&u.p, t=tk(q);
   const R={reg:['櫃台人員','#5b7cf0','📝','掛號'],pha:['藥師','#e0a21f','💊','領藥'],test:['檢查技術員','#3a9bd5','🔬','檢查'],drop:['點藥護理師','#2fa8a0','💧','點散瞳藥']}[S.kind];
-  const job=u&&u.call?'接電話中':!q?'待命':q.state==='serve'?`幫 ${t} ${R[3]}`:`等 ${t} 過來`;
+  const job=u&&u.call?'接電話中':u&&u.away?'離開櫃台（支援／送病歷）':!q?'待命':q.state==='serve'?`幫 ${t} ${R[3]}`:`等 ${t} 過來`;
   return out(pickName(S.kind,S.j),`${R[0]}・${S.j+1} 號`,R[1],R[2],job);
 }
 /* 病人目前在哪一關（號碼牌與資訊卡用） */
@@ -1409,8 +1409,9 @@ function drawSea(dt){
 function fillPoly(pts,col,glass){ctx.beginPath();pts.forEach((p,i)=>i?ctx.lineTo(p[0],p[1]):ctx.moveTo(p[0],p[1]));ctx.closePath();ctx.fillStyle=col;ctx.fill();if(!glass){ctx.strokeStyle=col;ctx.lineWidth=0.7;ctx.stroke()}}
 function visible(f){return f.n[0]*(CW[0]-f.c[0])+f.n[1]*(CW[1]-f.c[1])+f.n[2]*(CW[2]-f.c[2])>0}
 /* 滑鼠懸停：只在滑到區域名稱上時才顯示等候資訊 */
-let mouse=null, hoverAny=false;
-const isHover=r=>mouse&&mouse.x>=r.x0&&mouse.x<=r.x1&&mouse.y>=r.y0&&mouse.y<=r.y1;
+let labelRects=[];   // 上一幀畫出的區域名稱位置（手指點到名稱時，名稱優先）
+let mouse=null, hoverAny=false, sel=null, tapPend=false, touchMode=false;   // sel：手機點選的人（卡片跟著他）
+const isHover=r=>mouse&&!sel&&mouse.x>=r.x0&&mouse.x<=r.x1&&mouse.y>=r.y0&&mouse.y<=r.y1;
 function label(x,y,title,en,color){
   const small=W<=760; if(small) en=null;        // 手機：標籤縮小、不顯示英文副標，避免互相重疊
   ctx.font=`700 ${small?11.5:15}px "Noto Sans TC","Microsoft JhengHei",sans-serif`;
@@ -1419,24 +1420,43 @@ function label(x,y,title,en,color){
   ctx.fillStyle='rgba(0,0,0,.12)'; rr(x-w/2,y-h+4,w,h,12); ctx.fill();
   ctx.fillStyle=hv?shade(color,0.88):color; rr(x-w/2,y-h,w,h,12); ctx.fill();
   if(hv){ctx.strokeStyle='#ffffff';ctx.lineWidth=2;ctx.stroke()}
-  label.last={...r,hv};
+  label.last={...r,hv}; labelRects.push(r);
   ctx.fillStyle='#fff'; ctx.textAlign='center'; ctx.textBaseline='middle';
   ctx.fillText(title,x,en?y-h+15:y-h/2+0.5);
   if(en){ctx.font='700 9px sans-serif'; ctx.fillText(en.split('').join(String.fromCharCode(8202)),x,y-h+31)}
   return hv;
 }
+/* 區域卡片：這一站每位人員現在在做什麼 */
+function stationStaffLines(i){
+  const s=cfg.stations[i], key=s.key, out=[], m1=sim.mode==='nurse';
+  const nameOf=w=>w.role==='nurse'?nurseName(w):w.role==='opt'?pickName('opt',w.k):pickName('reg',w.regJ);
+  const col=j=>IDLE_WORDS.includes(j)?'#9aa6ae':'#2fa86c';
+  if(s.type==='doc'){ for(let j=0;j<s.servers;j++){ const a=staffInfo({kind:'doc',i,j}), b=staffInfo({kind:'follow',i,j});
+    out.push([`👤 ${a.name}醫師：${a.short}`,col(a.short)],[`👤 ${b.name}（跟診）：${b.short}`,col(b.short)]); }
+    sim.asst.slice(0,sim.availAsst()).forEach(a=>{ const I=staffInfo({kind:'asst',a}); out.push([`👤 ${I.name}（助理）：${I.short}`,col(I.short)]); });
+    return out; }
+  if(key==='reg'||key==='pha'||(!m1&&(key==='test'||key==='drop')))
+    for(let j=0;j<s.servers;j++){ const I=staffInfo({kind:key,i,j}); out.push([`👤 ${I.name}：${I.short}`,col(I.short)]); }
+  for(const w of sim.workers()) if(w.task&&w.task.i===i&&w.task.p&&w.role!=='courier') out.push([`👤 ${nameOf(w)}：${nurseJob(w)}`,'#2fa86c']);
+  if(key==='ai'||key==='opt') sim.opts.slice(0,sim.optCount()).forEach(w=>{ if(w.state==='reserved'&&!w.task) out.push([`👤 ${pickName('opt',w.k)}：${nurseJob(w)}`,'#e8962a']); });
+  if(!out.length) out.push(['目前沒有人員在這一站','#9aa6ae']);
+  return out;
+}
 /* 懸停資訊卡（畫在最上層） */
 function tipCard(x,y,title,lines,color){
   ctx.font='600 12px "Noto Sans TC","Microsoft JhengHei",sans-serif';
-  const w=Math.max(150,...lines.map(l=>ctx.measureText(l[0]).width+30))+8, h=30+lines.length*20;
-  let tx=Math.min(Math.max(8,x-w/2),W-w-8), ty=y+8;
+  const maxW=Math.min(W-16,440), inner=maxW-38;
+  const wrap=t=>{ if(ctx.measureText(t).width<=inner) return [t]; const r=[]; let cur=''; for(const ch of t){ if(ctx.measureText(cur+ch).width>inner){ r.push(cur); cur=ch; } else cur+=ch; } if(cur) r.push(cur); return r; };
+  const L=[]; lines.forEach(([t,c])=>wrap(t).forEach((piece,k)=>L.push([piece,c,k>0]))); lines=L;
+  const w=Math.min(maxW,Math.max(150,...lines.map(l=>ctx.measureText(l[0]).width+30))+8), h=30+lines.length*20;
+  let tx=Math.min(Math.max(8,x-w/2),W-w-8), ty=y+8; if(ty+h>H-90) ty=Math.max(8,Math.min(y-h-8,H-90-h));
   ctx.fillStyle='rgba(0,0,0,.18)'; rr(tx+2,ty+4,w,h,12); ctx.fill();
   ctx.fillStyle='rgba(255,255,255,.98)'; rr(tx,ty,w,h,12); ctx.fill();
   ctx.fillStyle=color; rr(tx,ty,w,5,3); ctx.fill();
   ctx.fillStyle='#1f2d3a'; ctx.font='800 13px "Noto Sans TC","Microsoft JhengHei",sans-serif'; ctx.textAlign='left'; ctx.textBaseline='middle';
   ctx.fillText(title,tx+12,ty+18);
   ctx.font='600 12px "Noto Sans TC","Microsoft JhengHei",sans-serif';
-  lines.forEach(([t,c],i)=>{const ly=ty+38+i*20; ctx.fillStyle=c||'#9aa6ae'; ctx.beginPath(); ctx.arc(tx+16,ly,4,0,7); ctx.fill(); ctx.fillStyle='#2a3946'; ctx.fillText(t,tx+26,ly+0.5)});
+  lines.forEach(([t,c,cont],i)=>{const ly=ty+38+i*20; if(!cont){ ctx.fillStyle=c||'#9aa6ae'; ctx.beginPath(); ctx.arc(tx+16,ly,4,0,7); ctx.fill(); } ctx.fillStyle='#2a3946'; ctx.fillText(t,tx+26,ly+0.5)});
 }
 function pill(x,y,text,color){
   ctx.font='600 11.5px "Noto Sans TC","Microsoft JhengHei",sans-serif';
@@ -1555,7 +1575,16 @@ function draw(dt){
   }
   // 找出滑鼠（或手指點）所在的病人：取畫在最上層的那一位
   let hovP=null;
-  if(mouse) for(const it of items){ if(it.t!==1||!(it.p||it.staff)) continue; const u=it.u*(it.o.scale||1);
+  const keyOf=it=>it.p||(it.staff&&(it.staff.n||it.staff.a||(it.staff.kind+':'+it.staff.i+':'+it.staff.j)));
+  if(tapPend&&mouse){ tapPend=false; let best=null, bd=1e9;   // 手指點：人物很小，找點的位置附近最近的一位
+    for(const it of items){ if(it.t!==1||!(it.p||it.staff)) continue; const u=it.u*(it.o.scale||1);
+      const inBox=mouse.x>=it.x-u*1.5&&mouse.x<=it.x+u*1.5&&mouse.y>=it.y-u*5.3&&mouse.y<=it.y+u*0.5;
+      const d=inBox?0:Math.hypot(mouse.x-it.x,mouse.y-(it.y-u*2.5)); if(d<Math.max(26,u*3)&&d<=bd){bd=d;best=it} }
+    const onLabel=labelRects.some(r=>mouse.x>=r.x0&&mouse.x<=r.x1&&mouse.y>=r.y0&&mouse.y<=r.y1);
+    sel=best&&!onLabel?keyOf(best):null; }
+  labelRects=[];
+  if(sel){ hovP=items.find(it=>it.t===1&&keyOf(it)===sel)||null; if(!hovP) sel=null; }
+  else if(mouse&&!touchMode) for(const it of items){ if(it.t!==1||!(it.p||it.staff)) continue; const u=it.u*(it.o.scale||1);
     if(mouse.x>=it.x-u*1.5&&mouse.x<=it.x+u*1.5&&mouse.y>=it.y-u*(it.o.seated?4.9:5.3)&&mouse.y<=it.y+u*0.5) hovP=it; }
   if(showTags||hovP){
     for(const it of items){ if(it.t!==1) continue; if(!showTags&&it!==hovP) continue;
@@ -1584,7 +1613,8 @@ function draw(dt){
         tip={x:sx,y:sy,title:`${s.icon} ${s.name}`,color:s.color,lines:[
           [`等叫號 ${q} 人 · 最久 ${Math.round(oldest)} 分`,col],
           [`今日平均等候 ${avgW.toFixed(1)} 分 · 已服務 ${st.served} 人`,waitColor(avgW)],
-          [`人員忙碌 ${sim.busyN(i)}/${sim.avail(i)} · 理論負荷 ${Math.round(cap[i].load*100)}%`,cap[i].load>=1?'#e0483f':cap[i].load>=0.85?'#e8962a':'#2fa86c']]};
+          [`人員忙碌 ${sim.busyN(i)}/${sim.avail(i)} · 理論負荷 ${Math.round(cap[i].load*100)}%`,cap[i].load>=1?'#e0483f':cap[i].load>=0.85?'#e8962a':'#2fa86c'],
+          ...stationStaffLines(i)]};
       }
       const r=label.last; ctx.fillStyle=col; ctx.strokeStyle='#fff'; ctx.lineWidth=2; ctx.beginPath(); ctx.arc(r.x1-3,r.y0+3,5,0,7); ctx.fill(); ctx.stroke();   // 狀態小燈
     });
@@ -1618,7 +1648,9 @@ function draw(dt){
     const steps=p.route.map((i,k)=>(k<p.ri?'✓':k===p.ri&&p.to!==EXIT?'▶':'')+STEP_NAME[cfg.stations[i].key]).join(' → ');
     const lines=[[`${cat.name}${cat.green?'・⚡綠色通道':''}${p.dilated?'・已散瞳':''}`,cat.color],[`目前：${S.text}`,S.color],
       [`已停留 ${Math.round(sim.t-p.arr)} 分・累計等叫號 ${Math.round(p.wait+((p.state==='wait'||p.state==='assigned')?sim.t-p.qStart:0))} 分`,'#9aa6ae'],[steps,'#9aa6ae']];
-    if(p.owner&&!p.ownerDone) lines.push([`陪同護理師：${nurseName(p.owner)}（${nurseJob(p.owner)}）`,'#ff7eb0']);
+    if(p.owner&&!p.ownerDone){ const w=p.owner, nm=w.role==='nurse'?nurseName(w):w.role==='opt'?pickName('opt',w.k):pickName('reg',w.regJ),
+      rl=w.role==='nurse'?(sim.mode==='nurse'&&!p.esc?'負責的護理師':'陪同護理師'):w.role==='opt'?'負責的驗光人員':'支援的櫃台人員';
+      lines.push([`${rl}：${nm}（${nurseJob(w)}）`,w.role==='nurse'?'#ff7eb0':w.role==='opt'?'#8f6ae8':'#5b7cf0']); }
     tip={x:hovP.x,y:hovP.y+4,title:`🎫 ${ticketNo(p.id)}`,color:cat.color,lines}; hoverAny=true;
   }
   if(tip) tipCard(tip.x,tip.y,tip.title,tip.lines,tip.color);
@@ -1630,7 +1662,7 @@ const ptrs=new Map(); let pinch0=null;
 cv.addEventListener('contextmenu',e=>e.preventDefault());
 let tap0=null;   // 觸控「點一下」偵測：沒移動、時間短＝點擊，用來顯示區域資訊卡
 cv.addEventListener('pointerdown',e=>{tap0={x:e.clientX,y:e.clientY,t:performance.now(),type:e.pointerType};});
-cv.addEventListener('pointerup',e=>{ if(tap0&&tap0.type!=='mouse'&&Math.hypot(e.clientX-tap0.x,e.clientY-tap0.y)<10&&performance.now()-tap0.t<450) mouse={x:e.clientX,y:e.clientY}; tap0=null; });
+cv.addEventListener('pointerup',e=>{ if(tap0&&tap0.type!=='mouse'&&Math.hypot(e.clientX-tap0.x,e.clientY-tap0.y)<12&&performance.now()-tap0.t<500){ mouse={x:e.clientX,y:e.clientY}; tapPend=true; touchMode=true; } tap0=null; });
 cv.addEventListener('pointerdown',e=>{cv.setPointerCapture(e.pointerId);ptrs.set(e.pointerId,{x:e.clientX,y:e.clientY,b:e.button,s:e.shiftKey});cv.classList.add('drag');
   if(ptrs.size===2){const [a,b]=[...ptrs.values()];pinch0={d:Math.hypot(a.x-b.x,a.y-b.y),dist:cam.dist}}});
 cv.addEventListener('pointermove',e=>{
@@ -1640,7 +1672,7 @@ cv.addEventListener('pointermove',e=>{
   if(p.b===2||p.b===1||p.s||e.shiftKey) pan(dx,dy);
   else {cam.yaw-=dx*0.007; cam.pitch=Math.min(1.5,Math.max(0.28,cam.pitch+dy*0.005));}
 });
-cv.addEventListener('pointermove',e=>{ if(e.pointerType==='mouse') mouse={x:e.clientX,y:e.clientY}; });
+cv.addEventListener('pointermove',e=>{ if(e.pointerType==='mouse'){ mouse={x:e.clientX,y:e.clientY}; touchMode=false; sel=null; } });
 cv.addEventListener('pointerleave',()=>{mouse=null});
 const up=e=>{ptrs.delete(e.pointerId);if(!ptrs.size)cv.classList.remove('drag');pinch0=null};
 cv.addEventListener('pointerup',up); cv.addEventListener('pointercancel',up);
