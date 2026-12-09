@@ -318,19 +318,18 @@ function genArrivals(c,r,from){
 function genPhones(c,r,from){const out=[],lam=(c.phoneRate||0)/60;if(lam<=0)return out;let t=from;for(;;){t+=-Math.log(1-r())/lam;if(t>=c.session)break;out.push(t)}return out}
 function catRoute(c,cat){
   const I=k=>c.stations.findIndex(s=>s.key===k), R=[];
-  const pos=cat.dilPos||'beforeDoc', dil=cat.dil>0;
+  const pos=cat.dilPos||'afterOpt', dil=cat.dil>0;   // 散瞳一律在特殊檢查之前（學童則在驗光之前）
   R.push(I('reg'));
   if(dil&&pos==='first') R.push(I('drop'));
   if(cat.ai>0) R.push(I('ai'));
   if(cat.opt>0) R.push(I('opt'));
   if(dil&&pos==='afterOpt') R.push(I('drop'));
   if(cat.test>0) R.push(I('test'));
-  if(dil&&pos==='beforeDoc') R.push(I('drop'));
   if(cat.doc>0) R.push(I('doc'));
   if(cat.edu>0) R.push(I('edu'));
   return R;
 }
-function routeText(c,cat){return (cat.green?'⚡綠色通道 ':'')+catRoute(c,cat).map(i=>c.stations[i].name.slice(0,2)).join('→')+(cat.dil>0?`（散瞳等 ${cat.dil} 分）`:'')+'→藥局'+cat.pha+'%'}
+function routeText(c,cat){return (cat.green?'⚡綠色通道 ':'')+catRoute(c,cat).map(i=>c.stations[i].key==='drop'?'散瞳':STEP_NAME[c.stations[i].key]||c.stations[i].name.slice(0,2)).join('→')+(cat.dil>0?`（散瞳等 ${cat.dil} 分）`:'')+'→藥局'+cat.pha+'%'}
 const isEscorted=(c,cat)=>c.mode==='nurse'?cat.escortM1!==false:!!cat.green;   // 模式一：只有白內障全程陪同；模式二：只有綠色通道（白內障）
 const PRIORITY_ST=new Set(['ai','opt','test','drop','doc']);       // 綠色通道優先的站
 const NURSE_CAP=3;
