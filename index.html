@@ -515,6 +515,7 @@ class Sim{
     this.active=this.active.filter(p=>p.state!=='done');
     this.st.forEach(s=>{s.down=s.down.filter(d=>d>t+eps)}); this.asstDown=this.asstDown.filter(d=>d>t+eps); this.nurseDown=this.nurseDown.filter(d=>d>t+eps);
     this.ensure();
+    this.ownerFirst();
     this.cfg.stations.forEach((s,i)=>{
       if(s.key==='reg') this.dispatchReg(i);
       else if(this.isAgentOpt(i)) this.dispatchOpt(i);
@@ -609,10 +610,16 @@ class Sim{
     return best;
   }
   carryCount(n){return n.owned.filter(q=>q.chartAt==='nurse').length+(n.task&&n.task.temp&&n.task.p.chartAt==='nurse'?1:0)}
-  anyNurse(){   // 任一位空閒的護士（優先找手上負責病人最少的）
+  anyNurse(){   // 任一位空閒的護士：手上有負責病人正在等她的，不派去幫一般病人
     let best=null; const av=this.availNurse();
-    for(let k=0;k<av;k++){const n=this.nurses[k]; if(n.state!=='idle') continue; if(!best||n.owned.length<best.owned.length) best=n}
+    for(let k=0;k<av;k++){const n=this.nurses[k]; if(n.state!=='idle'||n.owned.some(q=>q.state==='wait')) continue; if(!best||n.owned.length<best.owned.length) best=n}
     return best;
+  }
+  ownerFirst(){  // 護士空下來時，先處理自己負責、正在等她的病人（綠色通道優先、等最久的先）
+    for(const n of this.nurses){ if(n.state!=='idle'||!n.owned.length) continue;
+      const cand=n.owned.filter(q=>q.state==='wait').sort((a,b)=>((b.green?1:0)-(a.green?1:0))||(a.qStart-b.qStart));
+      for(const p of cand){ const R=this.reserveFor(p,p.at); if(!R) continue; this.takeQ(p.at,p); this.startEscort(n,p,p.at,R); break; }
+    }
   }
   startEscort(n,p,i,R){
     n.task={p,i,...R}; if(!R.temp&&!p.owner){p.owner=n;n.owned.push(p)}
