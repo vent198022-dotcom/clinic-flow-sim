@@ -176,10 +176,12 @@ table.cat input:focus{outline:2px solid #9fd3d8}
     <button data-tab="params" class="on">站點參數</button>
     <button data-tab="stress">耐壓測試</button>
     <button data-tab="data">即時數據</button>
+    <button data-tab="plan">流程規劃</button>
   </div>
   <div class="body" id="tab-params"></div>
   <div class="body" id="tab-stress" style="display:none"></div>
   <div class="body" id="tab-data" style="display:none"></div>
+  <div class="body" id="tab-plan" style="display:none"></div>
 </div>
 
 <div id="camhint">🖱 左鍵拖曳＝旋轉　右鍵（或 Shift）拖曳＝平移　滾輪＝縮放</div>
@@ -237,6 +239,7 @@ const DEFAULT_CFG = () => ({
   chartBatch: 3,         // 掛號後病歷累積幾份，櫃台人員一起送到檢查區病歷架
   chartWait: 5,          // 病歷最久在櫃台等幾分鐘就送（不管累積幾份）
   counterHelp: true,     // 櫃台 2 人以上時，固定留 1 人，其餘沒人掛號時去支援驗光（模式二）
+  plan: {pos:{nurse:[],opt:[]}, duty:{nurse:[],opt:[]}},   // 流程規劃：每位人員的待命位置、負責哪些關卡（沒設定＝預設）
   stations: [
     {key:'reg',  name:'掛號櫃台', en:'REGISTRATION', icon:'📝', color:'#5b7cf0', type:'static', servers:2, mean:2.5, cv:'中'},
     {key:'ai',   name:'Auto/IOP', en:'AUTO · IOP',   icon:'🎯', color:'#6c5ce7', type:'optm',   servers:2, cv:'低', byCat:true},
@@ -274,6 +277,7 @@ function mergeCfg(src){
   if(d.mode!=='nurse') d.mode='spec';
   d.optStaff=Math.max(1,Math.min(8,+d.optStaff||4));
   d.chartBatch=Math.max(1,Math.min(6,+d.chartBatch||3)); d.chartWait=Math.max(1,Math.min(15,+d.chartWait||5));
+  d.plan=cleanPlan(d.plan);
   return d;
 }
 const _last=lsGet('clinicSim.last.v1',null);
@@ -335,6 +339,21 @@ const PRIORITY_ST=new Set(['ai','opt','test','drop','doc']);       // 綠色通�
 const NURSE_CAP=3;
 const OPT_DOMAIN=['ai','opt'];   // 驗光負責制：同一位人員做完這兩關
 function optHome(k){return {k:'pt',x:-14.35,z:-2.9-k*0.75}}   // 驗光人員待命處：驗光區門口
+/* ---------- 流程規劃（方案）：人員待命位置與負責關卡 ---------- */
+const DUTY_KEYS={opt:['ai','opt'],nurse:['esc','ai','opt','test','drop','edu']};
+const DUTY_NAME={esc:'陪同病人',ai:'Auto/IOP',opt:'VA',test:'特殊檢查',drop:'散瞳點藥',edu:'衛教'};
+function cleanPlan(pl){
+  const o={pos:{nurse:[],opt:[]},duty:{nurse:[],opt:[]}}; if(!pl||typeof pl!=='object') return o;
+  for(const r of ['nurse','opt']){
+    const P=pl.pos&&Array.isArray(pl.pos[r])?pl.pos[r]:[], D=pl.duty&&Array.isArray(pl.duty[r])?pl.duty[r]:[];
+    o.pos[r]=P.slice(0,12).map(q=>q&&isFinite(q.x)&&isFinite(q.z)?{x:Math.max(-19.5,Math.min(19.5,+q.x)),z:Math.max(-12.8,Math.min(12.8,+q.z))}:null);
+    o.duty[r]=D.slice(0,12).map(L=>Array.isArray(L)?DUTY_KEYS[r].filter(k=>L.includes(k)):null);
+  }
+  return o;
+}
+function planHome(c,role,k){const P=c.plan&&c.plan.pos&&c.plan.pos[role]&&c.plan.pos[role][k];
+  return P?{k:'pt',x:P.x,z:P.z}:(role==='opt'?optHome(k):nurseHome(k))}
+function dutyOf(c,role,k){const L=c.plan&&c.plan.duty&&c.plan.duty[role]&&c.plan.duty[role][k]; return Array.isArray(L)?L:DUTY_KEYS[role]}
 const isFree=n=>n.state==='idle'||n.state==='home';
 function nurseHome(k){return {k:'pt',x:-12.25+(k%2)*0.7,z:-2.6+Math.floor(k/2)*0.95}}   // 護理站：候診區左側                                              // 一位陪同護理師同時最多負責幾位病人（含散瞳中）
 function staffCount(c){
@@ -479,8 +498,8 @@ class Sim{
       while(this.asst.length<this.cfg.assist){const k=this.asst.length, sp=spotAt(this,di,0,0.9+k*0.6,2.2);
         const a={role:'asst',k,state:'idle',until:Infinity,loc:sp,carry:0,task:null};this.place(a,spotXZ(sp));this.asst.push(a)}
     }
-    while(this.nurses.length<this.nurseCount()){const k=this.nurses.length; this.nurses.push(this.newWorker('nurse',k,nurseHome(k)))}
-    while(this.opts.length<this.optCount()){const k=this.opts.length; this.opts.push(this.newWorker('opt',k,optHome(k)))}
+    while(this.nurses.length<this.nurseCount()){const k=this.nurses.length; this.nurses.push(this.newWorker('nurse',k,planHome(this.cfg,'nurse',k)))}
+    while(this.opts.length<this.optCount()){const k=this.opts.length; this.opts.push(this.newWorker('opt',k,planHome(this.cfg,'opt',k)))}
   }
   downN(i){return this.st[i].down.filter(x=>x>this.t).length}
   avail(i){return Math.max(0,this.nUnits(i)-this.downN(i))}
@@ -641,7 +660,11 @@ class Sim{
     const s=this.st[i]; if(this.key(i)==='ai') return (!s.units[0].p&&this.avail(i)>0)?0:-1;
     const av=this.avail(i); for(let j=0;j<av;j++){const u=s.units[j]; if(!u.p&&!u.call) return j} return -1;
   }
-  freeWorker(list,av){ let best=null; for(let k=0;k<av;k++){const w=list[k]; if(!w||!isFree(w)||w.owned.length>=NURSE_CAP) continue; if(!best||w.owned.length<best.owned.length) best=w} return best }
+  /* 這位人員能不能做這一關：照方案勾選；若這一關整組都沒人勾，就當作大家都能做（避免病人卡住） */
+  dutyCovered(role,key){ const n=role==='opt'?this.optCount():this.nurseCount(); for(let k=0;k<n;k++) if(dutyOf(this.cfg,role,k).includes(key)) return true; return false; }
+  canDo(w,key){ if(!key||(w.role!=='opt'&&w.role!=='nurse')) return true; if(w.role==='nurse'&&this.mode!=='nurse') return true;
+    return dutyOf(this.cfg,w.role,w.k).includes(key)||!this.dutyCovered(w.role,key); }
+  freeWorker(list,av,key){ let best=null; for(let k=0;k<av;k++){const w=list[k]; if(!w||!isFree(w)||w.owned.length>=NURSE_CAP||(key&&!this.canDo(w,key))) continue; if(!best||w.owned.length<best.owned.length) best=w} return best }
   reserveFor(p,i){
     const key=this.key(i), s=this.st[i];
     if(this.cfg.stations[i].type==='doc'){ const d=this.docSlot(i); if(!d) return null; d.next=p;
@@ -651,7 +674,7 @@ class Sim{
     if(this.isOptm(i)){
       if(this.mode==='nurse'||!p.esc) kind='perform';
       else {   // 模式二的白內障：陪同護理師帶人，驗光人員執行（優先找同一位）
-        asst=(p.optBy&&this.opts.includes(p.optBy)&&isFree(p.optBy))?p.optBy:this.freeWorker(this.opts,this.availOpt());
+        asst=(p.optBy&&this.opts.includes(p.optBy)&&isFree(p.optBy)&&this.canDo(p.optBy,key))?p.optBy:this.freeWorker(this.opts,this.availOpt(),key);
         if(!asst) return null;
         this.stopHome(asst); asst.state='reserved'; asst.task=null; const h=homeSpot(this,i,j);
         asst.until=this.move(asst,route(asst.loc,h),this.cfg.vs); asst.loc=h; kind='optStand';
@@ -663,15 +686,15 @@ class Sim{
   /* ---------- 負責制人員（陪同護理師、驗光人員、支援的櫃台人員） ---------- */
   nurseFor(p){
     if(p.owner) return isFree(p.owner)?p.owner:null;
-    return this.freeWorker(this.nurses,this.availNurse());
+    return this.freeWorker(this.nurses,this.availNurse(),'esc');
   }
   carryCount(n){return n.owned.filter(q=>q.chartAt==='nurse').length+(n.task&&n.task.temp&&n.task.p.chartAt==='nurse'?1:0)}
-  anyNurse(){
+  anyNurse(key){
     let best=null; const av=this.availNurse();
-    for(let k=0;k<av;k++){const n=this.nurses[k]; if(!isFree(n)||n.owned.some(q=>q.state==='wait')||n.owned.length>=NURSE_CAP) continue; if(!best||n.owned.length<best.owned.length) best=n}
+    for(let k=0;k<av;k++){const n=this.nurses[k]; if(!isFree(n)||n.owned.some(q=>q.state==='wait')||n.owned.length>=NURSE_CAP||(key&&!this.canDo(n,key))) continue; if(!best||n.owned.length<best.owned.length) best=n}
     return best;
   }
-  optPerformer(){ return this.mode==='nurse'?this.anyNurse():this.freeWorker(this.opts,this.availOpt()) }
+  optPerformer(key){ return this.mode==='nurse'?this.anyNurse(key):this.freeWorker(this.opts,this.availOpt(),key) }
   ownerFirst(){
     for(const n of this.workers()){ if(!isFree(n)||!n.owned.length) continue;
       const cand=n.owned.filter(q=>q.state==='wait').sort((a,b)=>((b.green?1:0)-(a.green?1:0))||(a.qStart-b.qStart));
@@ -737,7 +760,7 @@ class Sim{
   nurseFree(n){
     n.task=null;
     if(n.role==='helper'){ this.helperFree(n); return; }
-    const h=n.role==='opt'?optHome(n.k):nurseHome(n.k); n.state='home'; n.until=this.move(n,route(n.loc,h),this.cfg.vs); n.loc=h;
+    const h=planHome(this.cfg,n.role==='opt'?'opt':'nurse',n.k); n.state='home'; n.until=this.move(n,route(n.loc,h),this.cfg.vs); n.loc=h;
   }
   stopHome(n){ if(n.state!=='home') return; const [x,z]=interp(n.mv,this.t); n.loc={k:'pt',x,z}; n.state='idle'; n.until=Infinity; }
   /* 做完這一關後病歷放哪：後面還有檢查 → 檢查區病歷架；檢查全部做完、接著看診 → 診間病歷架；其他 → 送回櫃台 */
@@ -841,10 +864,10 @@ class Sim{
       if(needChart&&!this.chartReady(p)) continue;
       if(p.esc){ const n=this.nurseFor(p); if(!n) continue; const R=this.reserveFor(p,i); if(!R) break; this.takeQ(i,p); this.startEscort(n,p,i,R); continue; }
       if(this.isOptm(i)){   // 驗光負責制：同一位人員做完 Auto/IOP 與 VA
-        let w; if(p.owner){ if(!isFree(p.owner)) continue; w=p.owner; } else { w=this.optPerformer(); if(!w) continue; }
-        const R=this.reserveFor(p,i); if(!R) break; this.takeQ(i,p); this.startEscort(w,p,i,{...R,domain:p.owner?null:OPT_DOMAIN}); continue; }
+        let w; if(p.owner){ if(!isFree(p.owner)) continue; w=p.owner; } else { w=this.optPerformer(key); if(!w) continue; }
+        const R=this.reserveFor(p,i); if(!R) break; this.takeQ(i,p); this.startEscort(w,p,i,{...R,domain:p.owner?null:OPT_DOMAIN.filter(k=>this.canDo(w,k))}); continue; }
       if(this.mode==='nurse'&&['test','drop','edu'].includes(key)){
-        const n=this.anyNurse(); if(!n) break; const R=this.reserveFor(p,i); if(!R) break; this.takeQ(i,p); this.startEscort(n,p,i,{...R,temp:true}); continue; }
+        const n=this.anyNurse(key); if(!n) break; const R=this.reserveFor(p,i); if(!R) break; this.takeQ(i,p); this.startEscort(n,p,i,{...R,temp:true}); continue; }
       const j=this.freeSlot(i);
       this.takeQ(i,p); const sp=this.pickup(p,i), u=s.units[j];
       u.p=p; p.slot=j; p.at=i; p.state='walkc'; p.until=this.move(p,route(sp,counterSpot(this,i,j)),this.cfg.vp);
@@ -864,7 +887,7 @@ class Sim{
     for(const p of this.orderQ(i)){
       if(p.esc||p.owner||p.state!=='wait'||!this.chartReady(p)) continue;
       if(this.freeSlot(i)<0) break;
-      if(this.optPerformer()) break;                       // 還有驗光人員（或護理師）有空，就不用櫃台支援
+      if(this.optPerformer('ai')) break;                   // 還有驗光人員（或護理師）有空，就不用櫃台支援
       let h=this.helpers.find(x=>x.state==='idle');
       if(!h){ let rj=-1; for(let j=1;j<rav;j++){const u=rs.units[j]; if(!u.p&&!u.call&&!u.away){rj=j;break}}
         if(rj<0) break;
@@ -1320,13 +1343,15 @@ function nurseJob(n){
   if(n.owned.some(q=>q.state==='wait')) return `待命（負責的 ${n.owned.filter(q=>q.state==='wait').map(q=>ticketNo(q.id)).join('、')} 在等${n.role==='nurse'?'檢查室':'下一關'}）`;
   return n.role==='nurse'?'在護理站待命':'待命';
 }
+function dutyText(role,k){const L=dutyOf(cfg,role,k); return L.length?L.map(x=>DUTY_NAME[x]).join('、'):'（沒有勾選）'}
 const IDLE_WORDS=['待命','空檔','在護理站待命','回護理站待命','回待命處'];
 function staffInfo(S){
   const tk=q=>q?ticketNo(q.id):'';
   const out=(name,role,color,icon,job,extra=[])=>({name,short:job,color,icon,lines:[[role,color],[`目前：${job}`,IDLE_WORDS.includes(job)?'#9aa6ae':'#2fa86c'],...extra]});
   if(S.kind==='nurse'){ const n=S.n, job=nurseJob(n);
     const own=n.owned.length?n.owned.map(q=>`${tk(q)}（${statusOf(q).short}）`).join('、'):'目前沒有';
-    return out(nurseName(n),`陪同護理師・${n.k+1} 號`,'#ff7eb0','👩‍⚕️',job,[[`負責的病人：${own}`,'#9aa6ae'],[`同時最多負責 ${NURSE_CAP} 位`,'#9aa6ae']]); }
+    const dl=cfg.mode==='nurse'?[[`負責關卡：${dutyText('nurse',n.k)}`,'#9aa6ae']]:[];
+    return out(nurseName(n),`陪同護理師・${n.k+1} 號`,'#ff7eb0','👩‍⚕️',job,[[`負責的病人：${own}`,'#9aa6ae'],...dl,[`同時最多負責 ${NURSE_CAP} 位`,'#9aa6ae']]); }
   if(S.kind==='follow'){ const d=sim.st[S.i].units[S.j], pend=d?d.pending+(d.escPend?d.escPend.length:0):0;
     const job=d&&d.state==='serve'?`跟診 ${tk(d.cur)}`:pend?`保管病歷 ${pend} 份`:'待命';
     return out(pickName('follow',S.j),`跟診護理師・${S.j+1} 號診間`,'#f5a3c7','👩‍⚕️',job,[[`手上待收的病歷：${pend} 份`,pend>2?'#e8962a':'#9aa6ae']]); }
@@ -1337,7 +1362,7 @@ function staffInfo(S){
   if(S.kind==='opt'||S.kind==='helper'){ const w=S.a, job=nurseJob(w);
     const own=w.owned.length?w.owned.map(q=>`${tk(q)}（${statusOf(q).short}）`).join('、'):'目前沒有';
     return S.kind==='helper'?out(pickName('reg',w.regJ),'櫃台人員（支援 Auto/IOP）','#5b7cf0','📝',job)
-      :out(pickName('opt',w.k),`驗光人員・${w.k+1} 號`,'#8f6ae8','👁️',job,[[`負責的病人：${own}`,'#9aa6ae'],['同一位做完 Auto/IOP 與 VA','#9aa6ae']]); }
+      :out(pickName('opt',w.k),`驗光人員・${w.k+1} 號`,'#8f6ae8','👁️',job,[[`負責的病人：${own}`,'#9aa6ae'],[`負責關卡：${dutyText('opt',w.k)}`,'#9aa6ae']]); }
   if(S.kind==='asst'){ const a=S.a, T=a.task, t=T&&T.p?tk(T.p):'';
     const W={toChart:`拿 ${t} 的病歷`,toRoom:`把 ${t} 的病歷交給醫師`,toPat:`到候診區接 ${t}`,escort:`帶 ${t} 進診間`,toRoomRet:'去診間收病歷',toChartRet:'送病歷回櫃台',idle:'待命'};
     return out(pickName('asst',a.k),`醫師助理・${a.k+1} 號`,'#3fb0a8','🧑‍⚕️',W[a.state]||'待命'); }
@@ -1575,6 +1600,7 @@ function draw(dt){
   }
   // 找出滑鼠（或手指點）所在的病人：取畫在最上層的那一位
   let hovP=null;
+  planPeople=planMode?items.filter(it=>it.t===1&&it.staff&&(it.staff.kind==='nurse'||it.staff.kind==='opt')):[];
   const keyOf=it=>it.p||(it.staff&&(it.staff.n||it.staff.a||(it.staff.kind+':'+it.staff.i+':'+it.staff.j)));
   if(tapPend&&mouse){ tapPend=false; let best=null, bd=1e9;   // 手指點：人物很小，找點的位置附近最近的一位
     for(const it of items){ if(it.t!==1||!(it.p||it.staff)) continue; const u=it.u*(it.o.scale||1);
@@ -1586,9 +1612,11 @@ function draw(dt){
   if(sel){ hovP=items.find(it=>it.t===1&&keyOf(it)===sel)||null; if(!hovP) sel=null; }
   else if(mouse&&!touchMode) for(const it of items){ if(it.t!==1||!(it.p||it.staff)) continue; const u=it.u*(it.o.scale||1);
     if(mouse.x>=it.x-u*1.5&&mouse.x<=it.x+u*1.5&&mouse.y>=it.y-u*(it.o.seated?4.9:5.3)&&mouse.y<=it.y+u*0.5) hovP=it; }
-  if(showTags||hovP){
-    for(const it of items){ if(it.t!==1) continue; if(!showTags&&it!==hovP) continue;
-      if(it.staff){ const I=staffInfo(it.staff); const txt=`${I.name}・${I.short}`;   // 護理師名牌
+  if(showTags||hovP||planMode){
+    for(const it of items){ if(it.t!==1) continue; const pm=planMode&&planPeople.includes(it); if(!showTags&&it!==hovP&&!pm) continue;
+      if(pm){ const w=it.staff.n||it.staff.a, on=planDrag&&planDrag.w===w; ctx.save(); ctx.strokeStyle=on?'#ff8a3d':'#ffffff'; ctx.lineWidth=on?3:2; ctx.setLineDash(on?[]:[4,3]);
+        ctx.beginPath(); ctx.ellipse(it.x,it.y,it.u*2.2,it.u*0.9,0,0,7); ctx.stroke(); ctx.restore(); }
+      if(it.staff){ const I=staffInfo(it.staff); const txt=pm?`${I.name}・${it.staff.kind==='opt'||cfg.mode==='nurse'?dutyText(it.staff.kind,(it.staff.n||it.staff.a).k):'陪同白內障'}`:`${I.name}・${I.short}`;   // 護理師名牌
         ctx.font='600 10.5px "Microsoft JhengHei",sans-serif'; const w=ctx.measureText(txt).width+14, ty=it.y-it.u*5.4;
         ctx.fillStyle='rgba(255,255,255,.94)'; rr(it.x-w/2,ty-14,w,14,4); ctx.fill(); ctx.fillStyle=I.color; rr(it.x-w/2,ty-14,4,14,[4,0,0,4]); ctx.fill();
         ctx.fillStyle='#2a3946'; ctx.textAlign='center'; ctx.textBaseline='middle'; ctx.fillText(txt,it.x+1,ty-6.5); continue; }
@@ -1637,7 +1665,7 @@ function draw(dt){
       tip={x,y:y+14,title:'🪑 候診區',color:'#4f8f8a',lines:[[`坐著 ${a.seated} / ${cfg.seats} 座`,acol],[`散瞳等藥效中 ${dl} 人`,'#2fa8a0'],[`站著等 ${a.standing} 人`,full?'#e0483f':'#9aa6ae']]};
     const r=label.last; ctx.fillStyle=acol; ctx.strokeStyle='#fff'; ctx.lineWidth=2; ctx.beginPath(); ctx.arc(r.x1-3,r.y0+3,5,0,7); ctx.fill(); ctx.stroke();
   });
-  if(!tip&&hovP&&hovP.staff){   // 滑到人員身上：姓名、職務、目前工作
+  if(!tip&&hovP&&hovP.staff&&!planMode){   // 滑到人員身上：姓名、職務、目前工作
     const I=staffInfo(hovP.staff), u=hovP.u;
     ctx.strokeStyle='#ffffff'; ctx.lineWidth=2.5; ctx.beginPath(); ctx.ellipse(hovP.x,hovP.y,u*1.7,u*0.7,0,0,7); ctx.stroke();
     tip={x:hovP.x,y:hovP.y+4,title:`${I.icon} ${I.name}`,color:I.color,lines:I.lines}; hoverAny=true;
@@ -1660,6 +1688,24 @@ function draw(dt){
 /* ---------- 視角操作 ---------- */
 const ptrs=new Map(); let pinch0=null;
 cv.addEventListener('contextmenu',e=>e.preventDefault());
+/* 流程規劃：在俯視圖上拖曳人員到待命位置 */
+let planMode=false, planDrag=null, planPeople=[];
+function groundAt(X,Y){ const a=(Y-CY)/FOC, z1=a*cam.dist/(spt+a*cpt), d=cam.dist-z1*cpt, x1=(X-CX)*d/FOC;
+  return [cam.tx+x1*cyw+z1*syw, cam.tz-x1*syw+z1*cyw]; }
+cv.addEventListener('pointerdown',e=>{ if(!planMode||e.button===2||e.shiftKey) return; let best=null, bd=1e9;
+  for(const it of planPeople){ const d=Math.hypot(e.clientX-it.x,e.clientY-(it.y-it.u*2.5)); if(d<Math.max(28,it.u*3.5)&&d<bd){bd=d;best=it} }
+  if(!best) return;
+  planDrag={w:best.staff.n||best.staff.a,id:e.pointerId}; e.stopImmediatePropagation(); cv.setPointerCapture(e.pointerId); cv.classList.add('drag'); });
+cv.addEventListener('pointermove',e=>{ if(!planDrag||e.pointerId!==planDrag.id) return; e.stopImmediatePropagation();
+  const [x,z]=groundAt(e.clientX,e.clientY); planSetPos(planDrag.w,x,z); });
+const planUp=e=>{ if(!planDrag||e.pointerId!==planDrag.id) return; e.stopImmediatePropagation(); planDrag=null; cv.classList.remove('drag'); renderPlan(); autoSave(); };
+cv.addEventListener('pointerup',planUp); cv.addEventListener('pointercancel',planUp);
+function planSetPos(w,x,z){
+  x=Math.max(-19.5,Math.min(19.5,x)); z=Math.max(-12.8,Math.min(12.8,z));
+  const r=w.role==='opt'?'opt':'nurse'; while(cfg.plan.pos[r].length<=w.k) cfg.plan.pos[r].push(null);
+  cfg.plan.pos[r][w.k]={x:+x.toFixed(2),z:+z.toFixed(2)};
+  sim.place(w,[x,z]); w.loc={k:'pt',x,z};
+}
 let tap0=null;   // 觸控「點一下」偵測：沒移動、時間短＝點擊，用來顯示區域資訊卡
 cv.addEventListener('pointerdown',e=>{tap0={x:e.clientX,y:e.clientY,t:performance.now(),type:e.pointerType};});
 cv.addEventListener('pointerup',e=>{ if(tap0&&tap0.type!=='mouse'&&Math.hypot(e.clientX-tap0.x,e.clientY-tap0.y)<12&&performance.now()-tap0.t<500){ mouse={x:e.clientX,y:e.clientY}; tapPend=true; touchMode=true; } tap0=null; });
@@ -1907,10 +1953,79 @@ document.getElementById('trailBtn').onclick=e=>{showTrail=!showTrail;e.target.cl
 
 let curTab='params';
 document.querySelectorAll('.tabs button').forEach(b=>b.onclick=()=>{
-  curTab=b.dataset.tab; document.querySelectorAll('.tabs button').forEach(x=>x.classList.toggle('on',x===b));
-  ['params','stress','data'].forEach(t=>document.getElementById('tab-'+t).style.display=t===curTab?'':'none');
+  const was=curTab; curTab=b.dataset.tab; document.querySelectorAll('.tabs button').forEach(x=>x.classList.toggle('on',x===b));
+  ['params','stress','data','plan'].forEach(t=>document.getElementById('tab-'+t).style.display=t===curTab?'':'none');
   if(curTab==='stress') renderCapacity(); if(curTab==='data') renderData();
+  if(curTab==='plan'&&was!=='plan') enterPlan(); else if(was==='plan'&&curTab!=='plan') exitPlan(false);
 });
+/* ---------- 流程規劃 ---------- */
+function setPlaying(v){ playing=v; playBtn.textContent=playing?'⏸ 暫停':'▶ 播放'; }
+function enterPlan(){
+  planMode=true; closeModal(); restart(false); setPlaying(false);
+  flyTo({tx:-3,tz:-1,yaw:Math.round(cam.yaw/(2*Math.PI))*2*Math.PI,pitch:1.5,dist:isMobile()?50:44});
+  say('流程規劃：模擬已暫停，直接拖曳人員到他的待命位置。'); renderPlan();
+}
+function exitPlan(play){
+  planMode=false; planDrag=null; restart(false); setPlaying(play!==false||playing); flyTo({...camHome(),yaw:Math.round(cam.yaw/(2*Math.PI))*2*Math.PI});
+}
+function planWarn(){
+  const out=[], m1=cfg.mode==='nurse';
+  const chk=(role,n,keys,who)=>keys.forEach(k=>{ let ok=false; for(let i=0;i<n;i++) if(dutyOf(cfg,role,i).includes(k)) ok=true;
+    if(!ok) out.push(`沒有${who}勾選「${DUTY_NAME[k]}」，模擬時會改由全部${who}分擔。`); });
+  if(m1) chk('nurse',cfg.nurseN1,DUTY_KEYS.nurse,'護理師'); else chk('opt',cfg.optStaff,DUTY_KEYS.opt,'驗光人員');
+  return out;
+}
+function renderPlan(){
+  const el=document.getElementById('tab-plan'); if(!el) return;
+  const m1=cfg.mode==='nurse', pl=cfg.plan;
+  const row=(role,k,name,color,icon,duties)=>{ const custom=!!(pl.pos[role]&&pl.pos[role][k]), D=dutyOf(cfg,role,k);
+    return `<div style="display:flex;align-items:center;gap:8px;padding:7px 0;border-top:1px solid var(--line)">
+      <span style="width:24px;text-align:center">${icon}</span>
+      <div style="flex:1;min-width:0"><b style="color:${color}">${name}</b> <span style="font-size:11.5px;color:var(--sub)">${k+1} 號・${custom?'自訂位置':'預設位置'}</span>
+        ${duties?`<div style="display:flex;flex-wrap:wrap;gap:4px 10px;margin-top:4px;font-size:12.5px">${DUTY_KEYS[role].map(d=>`<label style="display:flex;align-items:center;gap:3px;cursor:pointer"><input type="checkbox" data-duty="${role}:${k}:${d}" ${D.includes(d)?'checked':''}>${DUTY_NAME[d]}</label>`).join('')}</div>`:''}</div>
+      ${custom?`<button class="btn" style="padding:5px 9px;font-size:12px" data-reset="${role}:${k}" title="回到預設位置">↺</button>`:''}
+    </div>`; };
+  const nN=m1?cfg.nurseN1:cfg.nurseN2, warn=planWarn();
+  el.innerHTML=`
+    <div class="card" style="margin-top:6px"><h3>🗺 流程規劃</h3>
+      <div class="hint">模擬已<b>暫停</b>並切到俯視圖。<br>・在平面圖上<b>拖曳人員</b>（虛線圈）到他平常站的位置${isMobile()?'（手機請先按右上「收起」露出平面圖，用一指按住人員拖曳）':''}：沒事時回到這裡待命，叫號、拿病歷也從這裡出發。<br>・下面勾選每個人<b>負責哪些關卡</b>，只會被派去勾選的關卡。<br>・按「套用並開始模擬」用這個安排跑一診；要保留就「存成方案」，之後在「站點參數」的設定清單載入或和其他方案比較。</div>
+    </div>
+    ${m1?'':`<div class="sec">👁️ 驗光人員（${cfg.optStaff} 人）</div><div class="card" style="padding-top:4px;padding-bottom:4px">
+      ${Array.from({length:cfg.optStaff},(_,k)=>row('opt',k,pickName('opt',k),'#8f6ae8','👁️',true)).join('')}
+      <div class="hint">同一位人員兩關都勾，就是「負責制」：同一位做完 Auto/IOP 再做 VA；只勾一關的人做完會把病歷放回檢查區病歷架，交給下一關的人。</div></div>`}
+    <div class="sec">👩‍⚕️ ${m1?'護理師':'陪同護理師（白內障綠色通道）'}（${nN} 人）</div><div class="card" style="padding-top:4px;padding-bottom:4px">
+      ${Array.from({length:nN},(_,k)=>row('nurse',k,pickName('nurse',k),'#e9689c','👩‍⚕️',m1)).join('')}
+      ${m1?'<div class="hint">「陪同病人」＝負責全程陪同的病人（白內障）；其他勾選＝幫一般病人執行該關。</div>':''}</div>
+    ${warn.length?`<div class="card" style="background:#fff4ec;border-color:#f3c9a6">${warn.map(w=>`<div class="hint" style="color:#9a5a2a">⚠ ${w}</div>`).join('')}</div>`:''}
+    <div class="card">
+      <div style="display:flex;gap:6px;flex-wrap:wrap">
+        <button class="btn primary" id="planApply" style="flex:2">▶ 套用並開始模擬</button>
+        <button class="btn" id="planResetAll" style="flex:1">↺ 全部回預設</button>
+      </div>
+      <div style="display:flex;gap:6px;margin-top:8px">
+        <input id="planName" placeholder="方案名稱，例如：方案A 護理師集中" maxlength="30" value="${esc(curPreset||'')}" style="flex:1;padding:8px 10px;border-radius:10px;border:1px solid var(--line);font-family:inherit;font-size:13px">
+        <button class="btn dark" id="planSave">💾 存成方案</button>
+      </div>
+      <div class="hint" id="planMsg">人數、作業模式在「站點參數」調整；這裡的安排會跟著其他參數一起存。</div>
+    </div>`;
+  el.querySelectorAll('[data-duty]').forEach(cb=>cb.onchange=()=>{ const [r,k,d]=cb.dataset.duty.split(':'), i=+k;
+    while(pl.duty[r].length<=i) pl.duty[r].push(null);
+    const cur=dutyOf(cfg,r,i).slice(), has=cur.includes(d);
+    pl.duty[r][i]=DUTY_KEYS[r].filter(x=>x===d?!has:cur.includes(x)); autoSave(); renderPlan(); });
+  el.querySelectorAll('[data-reset]').forEach(b=>b.onclick=()=>{ const [r,k]=b.dataset.reset.split(':'); pl.pos[r][+k]=null; restart(false); renderPlan(); });
+  document.getElementById('planResetAll').onclick=()=>{ if(!confirm('所有人員的位置和負責關卡都回到預設？'))return; cfg.plan=cleanPlan(null); restart(false); renderPlan(); };
+  document.getElementById('planApply').onclick=()=>{ document.querySelector('.tabs button[data-tab="params"]').click(); setPlaying(true); say('用目前的流程規劃開始模擬。'); };
+  document.getElementById('planSave').onclick=()=>{
+    const name=document.getElementById('planName').value.trim(), msg=t=>{document.getElementById('planMsg').innerHTML=t};
+    if(!name){msg('請先輸入方案名稱。');return}
+    const list=loadPresets(), ex=list.findIndex(x=>x.name===name);
+    if(ex>=0&&!confirm(`已經有叫「${name}」的設定，要覆蓋嗎？`))return;
+    const item={name,cfg:JSON.parse(JSON.stringify(cfg)),saved:Date.now()};
+    if(ex>=0) list[ex]=item; else list.push(item);
+    curPreset=name;
+    if(savePresets(list)){ renderParams(); msg(`✅ 已存成方案「${esc(name)}」。`); } else msg('⚠ 儲存失敗，請到「站點參數」用「匯出」備份。');
+  };
+}
 
 /* ---------- 參數元件 ---------- */
 function slider(id,label,min,max,step,val,unit){
@@ -1938,7 +2053,7 @@ const PRESET_KEY='clinicSim.presets.v1', LAST_KEY='clinicSim.last.v1';
 let curPreset=(_last&&_last.preset)||'';
 function loadPresets(){return lsGet(PRESET_KEY,[])}
 function savePresets(list){return lsSet(PRESET_KEY,list)}
-function applyCfg(newCfg,msg){ cfg=newCfg; sweepResult=null; renderParams(); renderStress(); rerun(); if(msg) say(msg); }
+function applyCfg(newCfg,msg){ cfg=newCfg; sweepResult=null; renderParams(); renderStress(); rerun(); if(planMode) renderPlan(); if(msg) say(msg); }
 let lastSaved='';
 function autoSave(){const s=JSON.stringify(cfg); if(s!==lastSaved){lastSaved=s; lsSet(LAST_KEY,{cfg,preset:curPreset})}}
 setInterval(autoSave,1500);
