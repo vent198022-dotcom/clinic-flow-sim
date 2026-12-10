@@ -252,7 +252,7 @@ const DEFAULT_CFG = () => ({
   chartBatch: 3,         // 掛號後病歷累積幾份，櫃台人員一起送到檢查區病歷架
   chartWait: 5,          // 病歷最久在櫃台等幾分鐘就送（不管累積幾份）
   counterHelp: true,     // 櫃台 2 人以上時，固定留 1 人，其餘沒人掛號時去支援驗光（模式二）
-  plan: {pos:{nurse:[],opt:[]}, duty:{nurse:[],opt:[]}, route:{}, rooms:{}, racks:{}, blocks:[], seatAreas:null, cells:false},   // 流程規劃：每位人員的待命位置、負責哪些關卡（沒設定＝預設）
+  plan: {pos:{nurse:[],opt:[]}, duty:{nurse:[],opt:[]}, route:{}, rooms:{}, racks:{}, blocks:[], seatAreas:null, cells:false, size:null, door:null},   // 流程規劃：每位人員的待命位置、負責哪些關卡（沒設定＝預設）
   stations: [
     {key:'reg',  name:'掛號櫃台', en:'REGISTRATION', icon:'📝', color:'#5b7cf0', type:'static', servers:2, mean:2.5, cv:'中'},
     {key:'ai',   name:'Auto/IOP', en:'AUTO · IOP',   icon:'🎯', color:'#6c5ce7', type:'optm',   servers:2, cv:'低', byCat:true},
@@ -366,7 +366,9 @@ const DUTY_KEYS={opt:['ai','opt'],nurse:['esc','ai','opt','test','drop','edu']};
 const ROUTE_ADD={ai:2,opt:3,test:8,drop:25,doc:3,edu:10};   // 規劃時新加入一關的預設時間（分；散瞳＝等藥效）
 const DUTY_NAME={esc:'陪同病人',ai:'Auto/IOP',opt:'VA',test:'特殊檢查',drop:'散瞳點藥',edu:'衛教'};
 function cleanPlan(pl){
-  const o={pos:{nurse:[],opt:[]},duty:{nurse:[],opt:[]},route:{},rooms:{},racks:{},blocks:[],seatAreas:null,cells:!!(pl&&pl.cells)}; if(!pl||typeof pl!=='object') return o;
+  const o={pos:{nurse:[],opt:[]},duty:{nurse:[],opt:[]},route:{},rooms:{},racks:{},blocks:[],seatAreas:null,cells:!!(pl&&pl.cells),size:null,door:null}; if(!pl||typeof pl!=='object') return o;
+  if(pl.size&&isFinite(pl.size.nx)&&isFinite(pl.size.nz)) o.size={nx:Math.round(Math.max(4,Math.min(14,+pl.size.nx))),nz:Math.round(Math.max(3,Math.min(10,+pl.size.nz)))};
+  if(pl.door&&['front','back','left','right'].includes(pl.door.side)&&isFinite(pl.door.at)) o.door={side:pl.door.side,at:Math.max(0,Math.min(70,+pl.door.at))};
   const cl=(v,a,b)=>Math.max(a,Math.min(b,+v));
   if(pl.rooms&&typeof pl.rooms==='object') for(const k of ['reg','pha','ai','opt','test','drop','doc','edu']){ let L=pl.rooms[k]; if(!L) continue;
     if(!Array.isArray(L)) L=[L];   // 舊格式：每站一間
@@ -381,7 +383,7 @@ function cleanPlan(pl){
   if(Array.isArray(pl.blocks)) pl.blocks.slice(0,80).forEach((b,i)=>{ if(!b||!BLOCK_TYPES[b.type]||!isFinite(b.x)||!isFinite(b.z)) return;
     const T=BLOCK_TYPES[b.type]; o.blocks.push({id:String(b.id||('b'+i)).slice(0,20),type:b.type,x:cl(b.x,-19.5,19.5),z:cl(b.z,-12.8,12.8),
       w:cl(isFinite(b.w)?b.w:T.w,T.wMin,T.wMax),d:cl(isFinite(b.d)?b.d:T.d,T.dMin,T.dMax),rot:((+b.rot||0)%4+4)%4}); });
-  if(pl.racks&&typeof pl.racks==='object') for(const k of ['exam','doc']){ const q=pl.racks[k];
+  if(pl.racks&&typeof pl.racks==='object') for(const k of ['exam','doc','cab']){ const q=pl.racks[k];
     if(q&&isFinite(q.x)&&isFinite(q.z)) o.racks[k]={x:Math.max(-19.5,Math.min(19.5,+q.x)),z:Math.max(-12.8,Math.min(12.8,+q.z))}; }
   if(pl.route&&typeof pl.route==='object') for(const ck in pl.route){ const L=pl.route[ck]; if(!Array.isArray(L)) continue;
     const u=[]; L.forEach(k=>{ if(SEQ_KEYS.includes(k)&&!u.includes(k)) u.push(k); }); if(u.length) o.route[ck]=u; }
@@ -413,6 +415,25 @@ function staffCount(c){
 const XL=-13.8, XR=11.0, ZB=-5.8, ZF=4.6, ZL=10.4, GX=0.0;
 const DOOR={x:3.0,z:12.6}, KIOSK={x:6.4,z:11.5}, KIOSK_FRONT=[5.6,11.0];
 const CHART_SPOT={k:'pt',x:-13.8,z:6.9};
+/* 診所外框：預設＝原本的平面；自訂＝寬 nx 格 × 深 nz 格（每格 4.5 公尺），從左後角往右、往前延伸 */
+const CLINIC_DEF={x0:-19.2,x1:19.2,z0:-12.75,z1:12.75,def:true};
+function clinicB(c){ const S=c&&c.plan&&c.plan.size; if(!S) return CLINIC_DEF; return {x0:-19.2,x1:+(-19.2+S.nx*4.5).toFixed(3),z0:-12.75,z1:+(-12.75+S.nz*4.5).toFixed(3),def:false}; }
+const DOOR_DEF={x:3.0,z:12.6,n:[0,-1],t:[1,0],side:'front',out:[3.0,15.5],kiosk:{x:6.4,z:11.5},kfront:[5.6,11.0]};
+const _doorCache=new Map();
+/* 大門：side＝在哪一面牆（front/back/left/right），at＝沿牆距離起點幾公尺；n＝往室內的方向 */
+function doorOf(c){ const P=c&&c.plan; if(!P||(!P.size&&!P.door)) return DOOR_DEF;
+  const B=clinicB(c), d=P.door||{side:'front',at:22.2}, k=JSON.stringify([B,d]); let o=_doorCache.get(k); if(o) return o;
+  const W=B.x1-B.x0, D=B.z1-B.z0, cl=(v,L)=>Math.max(2.5,Math.min(L-2.5,+v||0)); let n,t,x,z;
+  if(d.side==='back'){ n=[0,1]; t=[-1,0]; x=B.x0+cl(d.at,W); z=B.z0+0.15; }
+  else if(d.side==='left'){ n=[1,0]; t=[0,1]; x=B.x0+0.15; z=B.z0+cl(d.at,D); }
+  else if(d.side==='right'){ n=[-1,0]; t=[0,-1]; x=B.x1-0.15; z=B.z0+cl(d.at,D); }
+  else { n=[0,-1]; t=[1,0]; x=B.x0+cl(d.at,W); z=B.z1-0.15; }
+  x=+x.toFixed(3); z=+z.toFixed(3);
+  o={x,z,n,t,side:d.side||'front',out:[x-n[0]*2.9,z-n[1]*2.9],kiosk:{x:x+t[0]*3.4+n[0]*1.1,z:z+t[1]*3.4+n[1]*1.1},kfront:[x+t[0]*2.6+n[0]*1.6,z+t[1]*2.6+n[1]*1.6]};
+  _doorCache.set(k,o); if(_doorCache.size>40) _doorCache.delete(_doorCache.keys().next().value); return o; }
+/* 站著等的位置：預設在大廳；自訂大小時在大門內側 */
+function standXZc(c,j){ if(clinicB(c).def) return standXZ(j); const d=doorOf(c), col=j%10, row=Math.floor(j/10), a=-4.3+col*0.95, b=2.8+row*0.8;
+  return [d.x+d.t[0]*a+d.n[0]*b, d.z+d.t[1]*a+d.n[1]*b]; }
 const EXAM_RACK={k:'pt',x:-12.85,z:-4.85};   // 檢查區病歷架（驗光區門口）
 const DOC_RACK={k:'pt',x:2.6,z:-5.95};       // 診間病歷架（兩間診間中間）
 const CHART_AT={counter:CHART_SPOT,rack:EXAM_RACK,docRack:DOC_RACK};
@@ -437,7 +458,8 @@ const ROOM_KEYS=['reg','pha','ai','opt','test','drop','doc','edu'];   // 可以�
 const MULTI_KEYS=['opt','test','drop','doc','edu'];                   // 可以有好幾間
 const LOBBY_KEYS=['reg','pha'];
 /* 標準格：每一區都是 4.5×4.5 公尺的 1 格，位置數固定；要更多產能就多放幾格 */
-const CELL=4.5, CELL_X0=-19.2, CELL_Z0=-12.75, CELL_NX=8, CELL_NZ=5;
+const CELL=4.5, CELL_X0=-19.2, CELL_Z0=-12.75;
+const cellDims=c=>{ const S=c&&c.plan&&c.plan.size; return S?{nx:S.nx,nz:S.nz}:{nx:8,nz:5}; };
 const CELL_KEYS=['ai','opt','test','drop','doc','edu'];
 const CELL_N={ai:2,opt:2,test:1,drop:1,doc:1,edu:1};
 const CELL_WHAT={ai:'Auto＋IOP 各 1 台',opt:'2 個量視力位置',test:'1 台儀器',drop:'1 個點藥座位',doc:'1 位醫師（含檢查床、跟診護理師）',edu:'1 間衛教室'};
@@ -449,12 +471,12 @@ const cellXZ=(i,j)=>[+(CELL_X0+(i+0.5)*CELL).toFixed(3),+(CELL_Z0+(j+0.5)*CELL).
 function frontIJ(i,j,rot){ const n=ROT_N[rot&3]; return [i+n[0],j+n[1]]; }
 function cellBlocked(c,i,j){ const [x,z]=cellXZ(i,j), B=[x-CELL/2,x+CELL/2,z-CELL/2,z+CELL/2];
   const ov=A=>Math.min(A[1],B[1])-Math.max(A[0],B[0])>0.3&&Math.min(A[3],B[3])-Math.max(A[2],B[2])>0.3;
-  if(ov([14.55,19.2,-12.75,-7.2])) return true;
+  if(clinicB(c).def&&ov([14.55,19.2,-12.75,-7.2])) return true;
   if(LOBBY_KEYS.some(k=>ov(roomBoxL(layOf(c,k))))) return true;
   if(!Array.isArray(c.plan.seatAreas)) return ov([-10.9,6.1,-4.0,3.25])||ov([12.9,17.9,-3.6,3.6]);   // 預設候診區（和格局檢查用同一個範圍）
   return seatAll(c).slice(0,seatN(c)).some(q=>ov([q.x-0.44,q.x+0.44,q.z-0.36,q.z+0.4])); }
 function freeCellNear(x,z,occ,c=cfg,rot=0){ let best=null, bd=1e9;
-  for(let i=0;i<CELL_NX;i++) for(let j=0;j<CELL_NZ;j++){ const k=i+','+j; if(occ.room.has(k)||occ.door.has(k)||cellBlocked(c,i,j)) continue;
+  const CD=cellDims(c); for(let i=0;i<CD.nx;i++) for(let j=0;j<CD.nz;j++){ const k=i+','+j; if(occ.room.has(k)||occ.door.has(k)||cellBlocked(c,i,j)) continue;
     const [fi,fj]=frontIJ(i,j,rot); if(occ.room.has(fi+','+fj)) continue;
     const [cx,cz]=cellXZ(i,j), d=Math.hypot(cx-x,cz-z); if(d<bd){ bd=d; best=[cx,cz]; } }
   return best||[cellC(x,CELL_X0),cellC(z,CELL_Z0)]; }
@@ -536,15 +558,16 @@ const BLOCK_TYPES={
   wall:  {name:'牆／隔間',icon:'🧱',w:3,  d:0.12,wMin:0.5,wMax:14,dMin:0.12,dMax:0.12,hard:1},
   cab:   {name:'櫃子',    icon:'🗄️',w:1.2,d:0.6, wMin:0.4,wMax:6, dMin:0.3, dMax:2},
   pillar:{name:'柱子',    icon:'⬛',w:0.6,d:0.6, wMin:0.3,wMax:1.5,dMin:0.3, dMax:1.5,hard:1},
-  plant: {name:'植栽',    icon:'🪴',w:0.9,d:0.9, wMin:0.9,wMax:0.9,dMin:0.9, dMax:0.9}};
+  plant: {name:'植栽',    icon:'🪴',w:0.9,d:0.9, wMin:0.9,wMax:0.9,dMin:0.9, dMax:0.9},
+  wc:    {name:'洗手間',  icon:'🚻',w:4.6,d:5.5, wMin:2,  wMax:8, dMin:2,   dMax:8,hard:1}};
 function blockBox(b){ const [w,d]=(b.rot&1)?[b.d,b.w]:[b.w,b.d]; return [b.x-w/2,b.x+w/2,b.z-d/2,b.z+d/2]; }
 function frameBox(L,b0,b1){ const P=[fw(L,-L.len/2,b0),fw(L,L.len/2,b0),fw(L,L.len/2,b1),fw(L,-L.len/2,b1)];
   return [Math.min(...P.map(q=>q[0])),Math.max(...P.map(q=>q[0])),Math.min(...P.map(q=>q[1])),Math.max(...P.map(q=>q[1]))]; }
 const roomBoxL=L=>frameBox(L,...frameAll(L));
 const _rackCache=new WeakMap();
-function rackOf(c,k){ const q=c&&c.plan&&c.plan.racks&&c.plan.racks[k]; if(!q) return k==='doc'?DOC_RACK:EXAM_RACK;
+function rackOf(c,k){ const q=c&&c.plan&&c.plan.racks&&c.plan.racks[k]; if(!q) return k==='doc'?DOC_RACK:k==='cab'?CHART_SPOT:EXAM_RACK;
   let o=_rackCache.get(q); if(!o){ o={k:'pt',x:q.x,z:q.z}; _rackCache.set(q,o); } return o; }
-function chartAtSpot(c,k){ return k==='rack'?rackOf(c,'exam'):k==='docRack'?rackOf(c,'doc'):CHART_SPOT; }
+function chartAtSpot(c,k){ return k==='rack'?rackOf(c,'exam'):k==='docRack'?rackOf(c,'doc'):rackOf(c,'cab'); }
 const LAY=(S,i)=>layOf(S.cfg,S.cfg.stations[i].key);
 const fw=(L,a,b)=>[L.c[0]+a*L.u[0]+b*L.n[0], L.c[1]+a*L.u[1]+b*L.n[1]];
 /* 候診座位：主候診區 5 排×15 ＋ 右側休息區 5 排×5（座位數由前往後依序開放） */
@@ -567,7 +590,7 @@ const doorSpot=(S,i,j)=>spotAt(S,i,j,-0.45,2.2);
 const handoffSpot=(S,i,j)=>spotAt(S,i,j,0.5,0.65);
 const standbySpot=(S,i,j)=>spotAt(S,i,j,0.62,1.55);     // 陪同護理師在旁等候的位置
 const staffXZ=(S,i,j,da=0,b=-0.95)=>{const s=spotAt(S,i,j,da,b);return [s.x,s.z]};
-function spotXZ(s){if(s.k==='seat')return s.x!=null?[s.x,s.z]:seatXZ(s.i); if(s.k==='stand')return standXZ(s.i); return [s.x,s.z]}
+function spotXZ(s){if(s.k==='seat')return s.x!=null?[s.x,s.z]:seatXZ(s.i); if(s.k==='stand')return s.x!=null?[s.x,s.z]:standXZ(s.i); return [s.x,s.z]}
 function dedupe(P){const o=[];for(const p of P){const q=o[o.length-1];if(!q||Math.abs(q[0]-p[0])>1e-6||Math.abs(q[1]-p[1])>1e-6)o.push(p)}return o}
 function polyLen(P){let l=0;for(let i=1;i<P.length;i++)l+=Math.hypot(P[i][0]-P[i-1][0],P[i][1]-P[i-1][1]);return l}
 /* 環狀走道 */
@@ -604,16 +627,20 @@ function toRing(s){            // 由某個位置走到環狀走道（含終點�
    - 地板切成 0.5 公尺方格；牆、隔間、玻璃＝不能穿過；桌子、沙發、櫃子＝盡量繞開（真的被困住才會跨過去）
    - 從 A 走到 B：在方格上找最短路（A*），再拉直成幾段直線；同一個格局算過的路線會記住重複用
    ===================================================================== */
-const NAV_CELL=0.5, NAV_X0=-19.75, NAV_Z0=-13.25, NAV_W=79, NAV_H=60, NAV_FURN=6;
+const NAV_CELL=0.5, NAV_FURN=6;
+/* 找路地圖的範圍：預設＝原本的範圍；自訂大小＝診所外框外加 3.5 公尺（留給門外那一段） */
+function navGeom(c){ const B=clinicB(c); if(B.def) return {x0:-19.75,z0:-13.25,w:79,h:60};
+  return {x0:B.x0-3.5,z0:B.z0-3.5,w:Math.ceil((B.x1-B.x0+7)/NAV_CELL),h:Math.ceil((B.z1-B.z0+7)/NAV_CELL)}; }
 function navRects(c){
   const R=[], S=geoStub(c);
   const T=(x0,x1,z0,z1)=>R.push([Math.min(x0,x1),Math.max(x0,x1),Math.min(z0,z1),Math.max(z0,z1),1]);   // 牆：碰到的格子都擋住
   const F=(x0,x1,z0,z1)=>R.push([Math.min(x0,x1),Math.max(x0,x1),Math.min(z0,z1),Math.max(z0,z1),0]);   // 家具：格子中心在裡面才算
   const TL=(L,a0,a1,b0,b1)=>{const p=fw(L,a0,b0),q=fw(L,a1,b1);T(p[0],q[0],p[1],q[1])}, FL=(L,a0,a1,b0,b1)=>{const p=fw(L,a0,b0),q=fw(L,a1,b1);F(p[0],q[0],p[1],q[1])};
-  /* 外牆：正門以外的前方、後牆、左右牆 */
+  const DEF=clinicB(c).def, DR=doorOf(c);
+  if(DEF){   /* 外牆：正門以外的前方、後牆、左右牆（自訂大小時改在 buildNav 用外框擋住） */
   T(-20,20,-13.4,-12.75); T(-20,-19.2,-13.4,16.5); T(19.2,20,-13.4,16.5);
-  T(-20,DOOR.x-1.55,12.75,16.5); T(DOOR.x+1.55,20,12.75,16.5);
-  T(14.55,14.7,-12.75,-7.2); T(14.7,18.9,-7.35,-7.2);                         // 洗手間
+  T(-20,DR.x-1.55,12.75,16.5); T(DR.x+1.55,20,12.75,16.5);
+  T(14.55,14.7,-12.75,-7.2); T(14.7,18.9,-7.35,-7.2); }                        // 洗手間
   /* 診療區：兩側牆、房間隔間、前方玻璃（每間留門）、桌子與儀器 */
   c.stations.forEach((st,i)=>{ const L0=layOf(c,st.key); if(!L0||L0.lobby) return;
    for(const RU of roomUnits(S,i)){ const L=RU.L, k=RU.count, sp=Math.min(L.spMax,(L.len-0.9)/k), A0=-L.len/2, A1=L.len/2;
@@ -633,18 +660,20 @@ function navRects(c){
   });
   /* 大廳：櫃台、藥局、招牌牆、藥櫃、病歷櫃、病歷架、抽號機 */
   ['reg','pha'].forEach(k=>{ const L=layOf(c,k); FL(L,-L.len/2,L.len/2,-0.38,0.38); });
-  F(-12.4,-5.2,5.85,6.12); F(-5.1,-1.6,5.85,6.25); F(-13.35,-12.5,6.2,7.6);
+  if(DEF){ F(-12.4,-5.2,5.85,6.12); F(-5.1,-1.6,5.85,6.25); }
+  { const CB=rackOf(c,'cab'); F(CB.x+0.45,CB.x+1.3,CB.z-0.7,CB.z+0.7); }
   { const E=rackOf(c,'exam'), D=rackOf(c,'doc'); F(E.x-0.4,E.x+0.4,E.z-0.7,E.z-0.35); F(D.x-0.3,D.x+0.3,D.z-0.6,D.z-0.3); }
-  F(KIOSK.x-0.3,KIOSK.x+0.3,KIOSK.z-0.25,KIOSK.z+0.25);
+  F(DR.kiosk.x-0.3,DR.kiosk.x+0.3,DR.kiosk.z-0.25,DR.kiosk.z+0.25);
   /* 自己加的積木：牆、柱子不能穿過；櫃子、植栽繞開 */
   for(const b of c.plan&&c.plan.blocks||[]){ const [x0,x1,z0,z1]=blockBox(b); (BLOCK_TYPES[b.type].hard?T:F)(x0,x1,z0,z1); }
   /* 候診座位、小茶几、植栽 */
   { const SA=seatAll(c), n=seatN(c); for(let i=0;i<n;i++){ const q=SA[i], U=[q.n[1],-q.n[0]], P=[[-0.42,-0.36],[0.42,0.4]].map(([a,b])=>[q.x+a*U[0]+b*q.n[0],q.z+a*U[1]+b*q.n[1]]); F(P[0][0],P[1][0],P[0][1],P[1][1]); } }
   if(!Array.isArray(c.plan&&c.plan.seatAreas)) MAIN_ROWS.forEach(z=>[-5.4,0.6].forEach(x=>F(x-0.28,x+0.28,z-0.28,z+0.28)));
-  [[-18.4,11.6,1],[18.4,11.6,1],[-18.4,6.0],[11.9,11.7],[-12.4,-4.8],[9.9,-4.8],[-12.4,4.0],[9.9,4.0],[18.5,-4.6,1],[18.5,4.6],[-18.4,-0.8,1]].forEach(([x,z,b])=>{const r=(b?0.5:0.35)*1.3;F(x-r,x+r,z-r,z+r)});
+  if(DEF) [[-18.4,11.6,1],[18.4,11.6,1],[-18.4,6.0],[11.9,11.7],[-12.4,-4.8],[9.9,-4.8],[-12.4,4.0],[9.9,4.0],[18.5,-4.6,1],[18.5,4.6],[-18.4,-0.8,1]].forEach(([x,z,b])=>{const r=(b?0.5:0.35)*1.3;F(x-r,x+r,z-r,z+r)});
   return R;
 }
 function buildNav(c){
+  const G=navGeom(c), NAV_X0=G.x0, NAV_Z0=G.z0, NAV_W=G.w, NAV_H=G.h;
   const cost=new Uint8Array(NAV_W*NAV_H).fill(1);   // 1＝可走；NAV_FURN＝家具（盡量繞開）；0＝牆
   for(const [x0,x1,z0,z1,hard] of navRects(c)){
     if(hard){ let i0=Math.max(0,Math.floor((x0-NAV_X0)/NAV_CELL+1e-6)), i1=Math.min(NAV_W-1,Math.ceil((x1-NAV_X0)/NAV_CELL-1e-6)-1),
@@ -657,15 +686,22 @@ function buildNav(c){
               j0=Math.max(0,Math.ceil((z0-NAV_Z0)/NAV_CELL-0.5)), j1=Math.min(NAV_H-1,Math.floor((z1-NAV_Z0)/NAV_CELL-0.5));
       for(let j=j0;j<=j1;j++) for(let i=i0;i<=i1;i++) if(cost[j*NAV_W+i]) cost[j*NAV_W+i]=NAV_FURN; }
   }
-  return {cost,paths:new Map()};
+  const B=clinicB(c);
+  if(!B.def){ const D=doorOf(c);   // 自訂大小：外框以外都擋住，只留大門往外那一段
+    for(let j=0;j<NAV_H;j++) for(let i=0;i<NAV_W;i++){ const x=NAV_X0+(i+0.5)*NAV_CELL, z=NAV_Z0+(j+0.5)*NAV_CELL;
+      if(x>B.x0+0.05&&x<B.x1-0.05&&z>B.z0+0.05&&z<B.z1-0.05) continue;
+      const rx=x-D.x, rz=z-D.z, along=rx*D.t[0]+rz*D.t[1], outv=-(rx*D.n[0]+rz*D.n[1]);
+      if(Math.abs(along)<1.4&&outv>-0.6&&outv<3.3) continue;
+      cost[j*NAV_W+i]=0; } }
+  return {cost,paths:new Map(),x0:NAV_X0,z0:NAV_Z0,w:NAV_W,h:NAV_H,door:doorOf(c)};
 }
 const _navs=new Map(); let NAV=null;
-function navKey(c){ return JSON.stringify([c.plan&&c.plan.rooms,c.plan&&c.plan.racks,c.plan&&c.plan.blocks,c.plan&&c.plan.seatAreas,c.seats,c.stations.map(s=>s.servers)]); }
+function navKey(c){ return JSON.stringify([c.plan&&c.plan.size,c.plan&&c.plan.door,c.plan&&c.plan.rooms,c.plan&&c.plan.racks,c.plan&&c.plan.blocks,c.plan&&c.plan.seatAreas,c.seats,c.stations.map(s=>s.servers)]); }
 function navFor(c){ const k=navKey(c); let n=_navs.get(k); if(!n){ n=buildNav(c); _navs.set(k,n); if(_navs.size>40) _navs.delete(_navs.keys().next().value); } return n; }
-const navCell=(x,z)=>{ const i=Math.max(0,Math.min(NAV_W-1,Math.floor((x-NAV_X0)/NAV_CELL))), j=Math.max(0,Math.min(NAV_H-1,Math.floor((z-NAV_Z0)/NAV_CELL))); return j*NAV_W+i; };
-const navXZ=id=>[NAV_X0+(id%NAV_W+0.5)*NAV_CELL, NAV_Z0+(Math.floor(id/NAV_W)+0.5)*NAV_CELL];
+const navCell=(N,x,z)=>{ const i=Math.max(0,Math.min(N.w-1,Math.floor((x-N.x0)/NAV_CELL))), j=Math.max(0,Math.min(N.h-1,Math.floor((z-N.z0)/NAV_CELL))); return j*N.w+i; };
+const navXZ=(N,id)=>[N.x0+(id%N.w+0.5)*NAV_CELL, N.z0+(Math.floor(id/N.w)+0.5)*NAV_CELL];
 function navSearch(N,s,g){
-  const C=N.cost, n=C.length, G=new Float32Array(n).fill(Infinity), P=new Int32Array(n).fill(-1), done=new Uint8Array(n);
+  const NAV_W=N.w, NAV_H=N.h, C=N.cost, n=C.length, G=new Float32Array(n).fill(Infinity), P=new Int32Array(n).fill(-1), done=new Uint8Array(n);
   const gx=g%NAV_W, gz=Math.floor(g/NAV_W), h=id=>{const dx=Math.abs(id%NAV_W-gx), dz=Math.abs(Math.floor(id/NAV_W)-gz); return Math.max(dx,dz)+0.4142*Math.min(dx,dz);};
   const heap=[], push=(f,id)=>{heap.push([f,id]);let k=heap.length-1;while(k){const q=(k-1)>>1;if(heap[q][0]<=heap[k][0])break;[heap[q],heap[k]]=[heap[k],heap[q]];k=q}};
   const pop=()=>{const top=heap[0],last=heap.pop();if(heap.length){heap[0]=last;let k=0;for(;;){const l=2*k+1,r=l+1;let m=k;if(l<heap.length&&heap[l][0]<heap[m][0])m=l;if(r<heap.length&&heap[r][0]<heap[m][0])m=r;if(m===k)break;[heap[m],heap[k]]=[heap[k],heap[m]];k=m}}return top};
@@ -684,56 +720,56 @@ function navSearch(N,s,g){
 }
 /* 拉直：兩點之間看得到（不經過牆，也不經過原路線沒走過的家具）就直接連線 */
 function navSmooth(N,cells,A,B){
-  const C=N.cost, on=new Set(cells), pts=[A,...cells.slice(1,-1).map(navXZ),B];
+  const C=N.cost, on=new Set(cells), pts=[A,...cells.slice(1,-1).map(id=>navXZ(N,id)),B];
   const see=(p,q)=>{ const d=Math.hypot(q[0]-p[0],q[1]-p[1]), n=Math.max(1,Math.ceil(d/0.12));
-    for(let k=1;k<n;k++){ const x=p[0]+(q[0]-p[0])*k/n, z=p[1]+(q[1]-p[1])*k/n, id=navCell(x,z); if(C[id]===0&&!on.has(id)) return false; if(C[id]>1&&!on.has(id)) return false; } return true; };
+    for(let k=1;k<n;k++){ const x=p[0]+(q[0]-p[0])*k/n, z=p[1]+(q[1]-p[1])*k/n, id=navCell(N,x,z); if(C[id]===0&&!on.has(id)) return false; if(C[id]>1&&!on.has(id)) return false; } return true; };
   const out=[pts[0]]; let i=0;
   while(i<pts.length-1){ let j=pts.length-1; while(j>i+1&&!see(pts[i],pts[j])) j--; out.push(pts[j]); i=j; }
   return out;
 }
 /* 格局檢查：哪些房間／積木重疊、哪些位置從入口走不到 */
-function navReach(N){ if(N.reach) return N.reach; const R=new Uint8Array(N.cost.length), st=[navCell(DOOR.x,DOOR.z)]; R[st[0]]=1;
+function navReach(N){ if(N.reach) return N.reach; const NAV_W=N.w, NAV_H=N.h, R=new Uint8Array(N.cost.length), st=[navCell(N,N.door.x,N.door.z)]; R[st[0]]=1;
   while(st.length){ const u=st.pop(), x=u%NAV_W, z=(u-x)/NAV_W;
     for(const [dx,dz] of [[1,0],[-1,0],[0,1],[0,-1]]){ const X=x+dx, Z=z+dz; if(X<0||Z<0||X>=NAV_W||Z>=NAV_H) continue; const v=Z*NAV_W+X; if(!R[v]&&N.cost[v]>0){ R[v]=1; st.push(v); } } }
   return N.reach=R; }
 function planCheck(c){
   const N=navFor(c), R=navReach(N), msgs=[], bad=new Set(), S=geoStub(c), nm=k=>(c.stations.find(s=>s.key===k)||{name:k}).name;
-  const reach=(x,z)=>{ const id=navCell(x,z); if(R[id]) return true; if(N.cost[id]>0) return false;
-    const i=id%NAV_W, j=(id-i)/NAV_W; return [[1,0],[-1,0],[0,1],[0,-1]].some(([a,b])=>{const X=i+a,Z=j+b; return X>=0&&Z>=0&&X<NAV_W&&Z<NAV_H&&R[Z*NAV_W+X]}); };
+  const reach=(x,z)=>{ const id=navCell(N,x,z); if(R[id]) return true; if(N.cost[id]>0) return false;
+    const i=id%N.w, j=(id-i)/N.w; return [[1,0],[-1,0],[0,1],[0,-1]].some(([a,b])=>{const X=i+a,Z=j+b; return X>=0&&Z>=0&&X<N.w&&Z<N.h&&R[Z*N.w+X]}); };
   const ov=(A,B)=>Math.min(A[1],B[1])-Math.max(A[0],B[0])>0.05&&Math.min(A[3],B[3])-Math.max(A[2],B[2])>0.05;
-  const out=A=>A[0]<-19.25||A[1]>19.25||A[2]<-12.8||A[3]>12.8;
+  const CB=clinicB(c), out=A=>A[0]<CB.x0-0.05||A[1]>CB.x1+0.05||A[2]<CB.z0-0.05||A[3]>CB.z1+0.05;
   const areas=Array.isArray(c.plan.seatAreas);
   const items=[...ROOM_KEYS.flatMap(k=>{ const R=roomList(c,k); return R.map((r,ri)=>({id:k+'#'+ri,name:nm(k)+(R.length>1?` 第 ${ri+1} 間`:''),box:roomBoxL(frameOfRoom(k,r))})); }),
     ...(c.plan.blocks||[]).map(b=>({id:b.id,name:BLOCK_TYPES[b.type].name,box:blockBox(b)})),
     ...(areas?c.plan.seatAreas.map(a=>({id:'seat:'+a.id,name:'座位區',box:areaBox(a)})):[])];
-  const fixed=[{name:'洗手間',box:[14.55,19.2,-12.75,-7.2]},...(areas?[]:[{name:'候診座位',box:[-10.9,6.1,-4.0,3.25]},{name:'休息區座位',box:[12.9,17.9,-3.6,3.6]}])];
+  const fixed=[...(CB.def?[{name:'洗手間',box:[14.55,19.2,-12.75,-7.2]}]:[]),...(areas?[]:[{name:'候診座位',box:[-10.9,6.1,-4.0,3.25]},{name:'休息區座位',box:[12.9,17.9,-3.6,3.6]}])];
   items.forEach((a,i)=>{ if(out(a.box)){ msgs.push(`${a.name}超出診所範圍`); bad.add(a.id); }
     items.slice(i+1).forEach(b=>{ if(ov(a.box,b.box)){ msgs.push(`${a.name}和${b.name}重疊`); bad.add(a.id); bad.add(b.id); } });
     fixed.forEach(f=>{ if(ov(a.box,f.box)){ msgs.push(`${a.name}壓到${f.name}`); bad.add(a.id); } }); });
   c.stations.forEach((st,i)=>{ if(!ROOM_KEYS.includes(st.key)) return; const n=st.key==='ai'?2:st.servers; let miss=0;
     for(let j=0;j<n;j++){ const P=[chairSpot(S,i,j),homeSpot(S,i,j)]; if(st.type==='doc') P.push(doorSpot(S,i,j)); if(P.some(q=>!reach(...spotXZ(q)))){ miss++; bad.add(st.key+'#'+unitAt(S,i,j).ri); } }
     if(miss) msgs.push(`${st.name}有 ${miss} 個位置從入口走不到（門被擋住或被圍住）`); });
-  [['exam','檢查區病歷架'],['doc','診間病歷架']].forEach(([k,n])=>{ const q=rackOf(c,k); if(!reach(q.x,q.z)){ msgs.push(`${n}走不到`); bad.add('rack:'+k); } });
+  [['exam','檢查區病歷架'],['doc','診間病歷架'],['cab','病歷櫃']].forEach(([k,n])=>{ const q=rackOf(c,k); if(!reach(q.x,q.z)){ msgs.push(`${n}走不到`); bad.add('rack:'+k); } });
   let seatMiss=0; const SA=seatAll(c); for(let i=0;i<seatN(c);i++) if(!reach(SA[i].x,SA[i].z)){ seatMiss++; if(SA[i].area) bad.add('seat:'+SA[i].area); }
   if(seatMiss) msgs.push(`有 ${seatMiss} 個候診座位走不到`);
   if(!seatN(c)) msgs.push('沒有候診座位：所有病人都要站著等');
   return {msgs:[...new Set(msgs)],bad};
 }
 function navPath(A,B){
-  const N=NAV||navFor(cfg), s=navCell(A[0],A[1]), g=navCell(B[0],B[1]);
+  const N=NAV||navFor(cfg), s=navCell(N,A[0],A[1]), g=navCell(N,B[0],B[1]);
   if(s===g) return dedupe([A,B]);
-  const key=s*NAV_W*NAV_H+g; let cells=N.paths.get(key);
+  const key=s*N.w*N.h+g; let cells=N.paths.get(key);
   if(cells===undefined){ cells=navSearch(N,s,g); N.paths.set(key,cells); }
   if(!cells) return dedupe([A,B]);   // 找不到路（被牆完全圍住）：直接走過去
   return dedupe(navSmooth(N,cells,A,B));
 }
 function route(a,b){ return navPath(spotXZ(a),spotXZ(b)); }
-function entranceRoute(s){
-  const pre=[[DOOR.x,15.5],[DOOR.x,DOOR.z],KIOSK_FRONT];
-  if(!s) return dedupe([...pre,...navPath(KIOSK_FRONT,[DOOR.x,DOOR.z]).slice(1),[DOOR.x,15.5]]);
-  return dedupe([...pre,...navPath(KIOSK_FRONT,spotXZ(s)).slice(1)]);
+function entranceRoute(s,c){
+  const D=doorOf(c||cfg), pre=[D.out,[D.x,D.z],D.kfront];
+  if(!s) return dedupe([...pre,...navPath(D.kfront,[D.x,D.z]).slice(1),D.out]);
+  return dedupe([...pre,...navPath(D.kfront,spotXZ(s)).slice(1)]);
 }
-function exitRoute(s){ return dedupe([...navPath(spotXZ(s),[DOOR.x,DOOR.z]),[DOOR.x,15.5]]); }
+function exitRoute(s,c){ const D=doorOf(c||cfg); return dedupe([...navPath(spotXZ(s),[D.x,D.z]),D.out]); }
 
 /* =====================================================================
    模擬引擎（事件驅動）
@@ -878,7 +914,7 @@ class Sim{
   reserveSeat(p){
     const free=[], n=Math.min(seatN(this.cfg),this.seatsAll.length); for(let i=0;i<n;i++) if(!this.seatOcc[i]) free.push(i);
     if(free.length){const i=free[Math.floor(this.rSeat()*free.length)], q=this.seatsAll[i]; this.seatOcc[i]=p; p.seat=i; p.stand=-1; p.spot={k:'seat',i,x:q.x,z:q.z,n:q.n}; this.seatN++;}
-    else{let j=0; while(this.standOcc[j]) j++; this.standOcc[j]=p; p.stand=j; p.seat=-1; p.spot={k:'stand',i:j}; this.standN++;}
+    else{let j=0; while(this.standOcc[j]) j++; const [sx,sz]=standXZc(this.cfg,j); this.standOcc[j]=p; p.stand=j; p.seat=-1; p.spot={k:'stand',i:j,x:sx,z:sz}; this.standN++;}
     const a=this.areaCount(); this.maxArea=Math.max(this.maxArea,a.seated+a.standing); this.maxStand=Math.max(this.maxStand,a.standing);
   }
   releaseSeat(p){
@@ -896,7 +932,7 @@ class Sim{
              tb:{svc:0,wait:0,walk:0,dil:0},tbSt:{},esc:isEscorted(this.cfg,cat),green:!!cat.green,owner:null,chartAt:'counter',
              means:{ai:cat.ai,opt:cat.opt,test:cat.test,doc:cat.doc,edu:cat.edu},dil:cat.dil,dilated:false,dilateUntil:0};
     if(p.to!==EXIT) this.reserveSeat(p);
-    p.until=this.move(p,entranceRoute(p.to!==EXIT?p.spot:null),this.cfg.vp,0.3);
+    p.until=this.move(p,entranceRoute(p.to!==EXIT?p.spot:null,this.cfg),this.cfg.vp,0.3);
     this.active.push(p);
   }
   enqueue(p){const s=this.st[p.to]; p.state='wait'; p.at=p.to; p.qStart=this.t; p.until=Infinity; s.queue.push(p); s.qMax=Math.max(s.qMax,s.queue.length);}
@@ -920,7 +956,7 @@ class Sim{
   selfNext(p,from){
     p.state='walk';
     if(p.to!==EXIT){this.reserveSeat(p); p.until=this.move(p,route(from,p.spot),this.cfg.vp);}
-    else p.until=this.move(p,exitRoute(from),this.cfg.vp);
+    else p.until=this.move(p,exitRoute(from,this.cfg),this.cfg.vp);
   }
   finishSvc(p,i,from){
     this.st[i].served++;
@@ -993,7 +1029,7 @@ class Sim{
     this.st[i].lastCall={id:p.id,desk:R.j+1,t:this.t};
     if(p.chartAt!=='nurse'){
       const cs=chartSpotOf(p,this.cfg);
-      const pts=n.fromDesk?[...route(n.loc,CHART_SPOT),...route(CHART_SPOT,cs).slice(1)]:route(n.loc,cs); n.fromDesk=false;
+      const CB=rackOf(this.cfg,'cab'), pts=n.fromDesk?[...route(n.loc,CB),...route(CB,cs).slice(1)]:route(n.loc,cs); n.fromDesk=false;
       n.state='toChart'; n.until=this.move(n,pts,this.cfg.vs,HANDLE); n.loc=cs;
     }else this.nurseGoPat(n);
   }
@@ -1089,12 +1125,12 @@ class Sim{
         break; }
       case 'reserved': n.until=Infinity; break;
       case 'collect': { const p=n.retP; if(p.chartAt&&p.chartAt.d){const d=p.chartAt.d; d.escPend=d.escPend.filter(x=>x!==p);} p.chartAt='nurse'; n.carry=this.carryCount(n)+1; n.retDest='counter';
-        n.state='retChart'; n.until=this.move(n,route(n.loc,CHART_SPOT),this.cfg.vs,HANDLE); n.loc=CHART_SPOT; break; }
+        const CB=rackOf(this.cfg,'cab'); n.state='retChart'; n.until=this.move(n,route(n.loc,CB),this.cfg.vs,HANDLE); n.loc=CB; break; }
       case 'home': n.state='idle'; n.until=Infinity; break;
       case 'retChart':{ const p=n.retP; n.retP=null; p.chartAt=n.retDest||'counter'; this.release(n,p); n.carry=this.carryCount(n); this.nurseFree(n); break; }
       case 'deliver': { for(const q of n.batch) if(q.chartAt==='courier') q.chartAt='rack'; n.batch=null; n.carry=0;
         const ri=this.idx('reg'), [x,z]=staffXZ(this,ri,n.regJ);
-        n.state='backDesk'; n.until=this.move(n,[...route(rackOf(this.cfg,'exam'),CHART_SPOT),...route(CHART_SPOT,{k:'pt',x,z}).slice(1)],this.cfg.vs); n.loc={k:'pt',x,z}; break; }
+        n.state='backDesk'; n.until=this.move(n,[...route(rackOf(this.cfg,'exam'),rackOf(this.cfg,'cab')),...route(rackOf(this.cfg,'cab'),{k:'pt',x,z}).slice(1)],this.cfg.vs); n.loc={k:'pt',x,z}; break; }
       case 'backDesk':{ const ri=this.idx('reg'); this.st[ri].units[n.regJ].away=false; this.helpers=this.helpers.filter(h=>h!==n); this.couriers=this.couriers.filter(h=>h!==n); break; }
     }
   }
@@ -1121,7 +1157,7 @@ class Sim{
     const j=freeJ[freeJ.length-1], [x,z]=staffXZ(this,ri,j);
     const w=this.newWorker('courier',j,{k:'pt',x,z}); w.regJ=j; w.batch=out; w.carry=out.length;
     out.forEach(p=>p.chartAt='courier'); rs.units[j].away=true; this.courierN++;
-    w.state='deliver'; w.until=this.move(w,[...route({k:'pt',x,z},CHART_SPOT),...route(CHART_SPOT,rackOf(c,'exam')).slice(1)],c.vs,HANDLE); w.loc=rackOf(c,'exam');
+    w.state='deliver'; w.until=this.move(w,[...route({k:'pt',x,z},rackOf(c,'cab')),...route(rackOf(c,'cab'),rackOf(c,'exam')).slice(1)],c.vs,HANDLE); w.loc=rackOf(c,'exam');
     this.couriers.push(w);
   }
   /* ---------- 掛號櫃台 ---------- */
@@ -1163,7 +1199,7 @@ class Sim{
   regNeedsStaff(){const ri=this.idx('reg');return this.st[ri].queue.length>0||this.phoneQ.length>0}
   helperWork(){const i=this.idx('ai');return this.st[i].queue.some(p=>!p.esc&&!p.owner&&p.state==='wait')}
   helperBack(h){ const ri=this.idx('reg'), [x,z]=staffXZ(this,ri,h.regJ);
-    h.state='backDesk'; h.task=null; h.until=this.move(h,[...route(h.loc,CHART_SPOT),...route(CHART_SPOT,{k:'pt',x,z}).slice(1)],this.cfg.vs); h.loc={k:'pt',x,z}; }
+    h.state='backDesk'; h.task=null; h.until=this.move(h,[...route(h.loc,rackOf(this.cfg,'cab')),...route(rackOf(this.cfg,'cab'),{k:'pt',x,z}).slice(1)],this.cfg.vs); h.loc={k:'pt',x,z}; }
   helperFree(h){ if(this.regNeedsStaff()||!this.helperWork()) this.helperBack(h); else { h.state='idle'; h.until=Infinity; } }
   tryCounterHelp(i){
     if(!this.cfg.counterHelp||this.regNeedsStaff()) return;
@@ -1217,7 +1253,7 @@ class Sim{
   onAsst(a){
     const c=this.cfg, T=a.task;
     switch(a.state){
-      case 'toChart': { if(a.loc===CHART_SPOT) a.carry=0; a.hasChart=true; T.p.chartAt='doc'; const ho=handoffSpot(this,T.i,T.d.j); a.state='toRoom'; a.until=this.move(a,route(a.loc,ho),c.vs,HANDLE); a.loc=ho; break; }
+      case 'toChart': { if(a.loc===rackOf(c,'cab')) a.carry=0; a.hasChart=true; T.p.chartAt='doc'; const ho=handoffSpot(this,T.i,T.d.j); a.state='toRoom'; a.until=this.move(a,route(a.loc,ho),c.vs,HANDLE); a.loc=ho; break; }
       case 'toRoom': { a.hasChart=false; a.carry+=T.d.pending; T.d.pending=0; const P=route(a.loc,T.p.spot); P.pop(); a.state='toPat'; a.until=this.move(a,P,c.vs); break; }
       case 'toPat': {
         const p=T.p, sp=this.pickup(p,T.i), door=doorSpot(this,T.i,T.d.j), endS=spotAt(this,T.i,T.d.j,0.35,2.25);
@@ -1225,7 +1261,7 @@ class Sim{
         const ap=dedupe(pp.slice(0,-1).concat([spotXZ(endS)]));
         a.mv={pts:ap,t0:this.t,t1,len:polyLen(ap),lead:0.7}; a.state='escort'; a.until=t1; a.loc=endS; break; }
       case 'escort': { T.p.state='door'; this.place(T.p,spotXZ(doorSpot(this,T.i,T.d.j))); a.state='idle'; a.until=Infinity; a.task=null; break; }
-      case 'toRoomRet': { a.carry+=T.d.pending; T.d.pending=0; a.state='toChartRet'; a.until=this.move(a,route(a.loc,CHART_SPOT),c.vs,HANDLE); a.loc=CHART_SPOT; break; }
+      case 'toRoomRet': { a.carry+=T.d.pending; T.d.pending=0; a.state='toChartRet'; a.until=this.move(a,route(a.loc,rackOf(c,'cab')),c.vs,HANDLE); a.loc=rackOf(c,'cab'); break; }
       case 'toChartRet': a.carry=0; a.state='idle'; a.until=Infinity; a.task=null; break;
     }
   }
@@ -1284,7 +1320,7 @@ function capacity(c){
       if(s.type==='doc') over=polyLen([spotXZ(doorSpot(S,i,0)),spotXZ(ch)])/vp+(c.prefetch?0:prepTime(c,S,i,mid));
       else over=walkIn;
       work+=k.w*v*(m+over); overSum+=k.w*v*over;});
-    if(s.key==='reg') work+=(HANDLE+2*L(CHART_SPOT,rackOf(c,'exam'))/vs)/Math.max(1,c.chartBatch);   // 櫃台送病歷到檢查區
+    if(s.key==='reg') work+=(HANDLE+2*L(rackOf(c,'cab'),rackOf(c,'exam'))/vs)/Math.max(1,c.chartBatch);   // 櫃台送病歷到檢查區
     const phoneMin=(s.key==='reg'&&c.phoneMode==='counter')?(c.phoneRate||0)*(c.phoneMean||0):0;
     const cap=work>0?Math.max(0.01,units*60-phoneMin)/work:Infinity;
     return {name:s.name,key:s.key,cap,load:c.rate/cap,peakLoad:c.rate*peakF/cap,walk:vis?overSum/vis:0,visit:vis};
@@ -1335,7 +1371,10 @@ const cv=document.getElementById('map'), ctx=cv.getContext('2d');
 let W,H,DPR, sideOpen=true, sideK=1;
 const isMobile=()=>matchMedia('(max-width:760px)').matches;
 const CAM_DESK={tx:0,tz:0.3,yaw:0,pitch:0.92,dist:57}, CAM_MOB={tx:0,tz:0.5,yaw:0,pitch:1.08,dist:44};
-const camHome=()=>isMobile()?CAM_MOB:CAM_DESK;
+/* 預設視角跟著診所大小：中心對準診所、距離依大小放大 */
+function clinicView(c){ const B=clinicB(c), base=isMobile()?CAM_MOB:CAM_DESK; if(B.def) return base;
+  const k=Math.max((B.x1-B.x0)/38.4,(B.z1-B.z0)/25.5,0.6); return {...base,tx:(B.x0+B.x1)/2,tz:(B.z0+B.z1)/2+0.3,dist:base.dist*k}; }
+const camHome=()=>clinicView(cfg);
 const CAM0=camHome();
 const cam={...CAM0};
 let cyw,syw,cpt,spt,FOC,CX,CY,CW;
@@ -1405,6 +1444,8 @@ function sofaSeat(x,z,off,n=[0,1]){
 }
 function buildScene(){
   ground=[]; faces=[]; TEX.length=0;
+  const CB=clinicB(cfg), DEF=CB.def, DR=doorOf(cfg);
+  if(!DEF){ buildSceneCustom(CB,DR); return; }
   /* 平台與地板 */
   for(let i=0;i<PLATFORM.length;i++){
     const [ax,az]=PLATFORM[i],[bx,bz]=PLATFORM[(i+1)%PLATFORM.length];
@@ -1419,16 +1460,16 @@ function buildScene(){
   rectG(12.3,18.6,-4.3,4.2,'#efe2c8',0.012); rectG(12.6,18.3,-4.0,3.9,'#f6ead4',0.014);            // 休息區地毯
   const kc=['#f6a5a5','#ffd27a','#9fd6a0','#9cc7f0']; for(let i=0;i<6;i++)for(let j=0;j<3;j++) rectG(12.8+i*0.9,13.65+i*0.9,5.3+j*0.8,6.05+j*0.8,kc[(i+j)%4],0.016); // 兒童角軟墊
   rectG(-12.85,-10.95,-3.25,2.75,'#f7dbe6',0.016);   // 護理站地墊
-  rectG(DOOR.x-1.4,DOOR.x+1.4,11.3,12.6,'#8f7a62',0.016);                       // 門口地墊
+  rectG(DR.x-1.4,DR.x+1.4,11.3,12.6,'#8f7a62',0.016);                       // 門口地墊
   cfg.stations.forEach((s,i)=>{ if(!LAYOUT[s.key]) return; for(const RU of roomUnits(sim,i)){ const L=RU.L; rectGL(L,-L.len/2,L.len/2,L.back,L.lobby?-0.4:1.75,mix(s.color,'#ffffff',0.86)); } });
   /* 外牆 */
   wallSegX(-18.6,18.6,-13.05,-12.75,3.6,MAT.wall,2.6,MAT.wallTrim);              // 後方主牆（掛叫號螢幕）
   wallSegZ(-19.5,-19.2,-12.0,12.0,1.6,MAT.wall,2.4,MAT.wallTrim);
   wallSegZ(19.2,19.5,-12.0,12.0,1.6,MAT.wall,2.4,MAT.wallTrim);
-  [[-18.6,DOOR.x-1.6],[DOOR.x+1.6,18.6]].forEach(([a,b])=>{wallSegX(a,b,12.75,13.05,0.65,MAT.stone,2.6,'#e8e1d5');
+  [[-18.6,DR.x-1.6],[DR.x+1.6,18.6]].forEach(([a,b])=>{wallSegX(a,b,12.75,13.05,0.65,MAT.stone,2.6,'#e8e1d5');
     for(let x=a;x<b-1e-6;x+=2.6){const x1=Math.min(b,x+2.6);addFace(faces,[[x,0.65,12.9],[x1,0.65,12.9],[x1,2.5,12.9],[x,2.5,12.9]],[0,0,1],MAT.glass);addFace(faces,[[x,0.65,12.9],[x1,0.65,12.9],[x1,2.5,12.9],[x,2.5,12.9]],[0,0,-1],MAT.glass)}});
-  box(DOOR.x-1.75,DOOR.x-1.55,0,2.9,12.7,13.1,MAT.tealDark); box(DOOR.x+1.55,DOOR.x+1.75,0,2.9,12.7,13.1,MAT.tealDark);
-  box(DOOR.x-2.2,DOOR.x+2.2,2.9,3.15,12.0,13.9,MAT.teal,'#3aa39d');              // 入口雨遮
+  box(DR.x-1.75,DR.x-1.55,0,2.9,12.7,13.1,MAT.tealDark); box(DR.x+1.55,DR.x+1.75,0,2.9,12.7,13.1,MAT.tealDark);
+  box(DR.x-2.2,DR.x+2.2,2.9,3.15,12.0,13.9,MAT.teal,'#3aa39d');              // 入口雨遮
   /* 櫃台＋藥局（一進門） */
   const LR=layOf(cfg,'reg'), LP=layOf(cfg,'pha');
   boxL(LR,-LR.len/2,LR.len/2,-0.38,0.38,0,1.05,MAT.woodDark,'#f7f4ee');
@@ -1438,13 +1479,19 @@ function buildScene(){
   TEX.push({key:'logo',x0:-11.6,x1:-6.0,y0:1.2,y1:2.3,z:6.13});
   box(-5.1,-1.6,0,1.9,5.85,6.25,'#efe6d6','#d9cbb1');                              // 藥櫃
   for(let x=-4.9;x<-1.8;x+=0.5){box(x,x+0.32,1.0,1.25,6.2,6.32,['#e0483f','#5b8ff0','#f2c14e','#4fb35a'][Math.round(x*2)%4+(x<0?3:0)&3]);box(x+0.05,x+0.37,1.45,1.7,6.2,6.32,['#9fb3c8','#f5a3c7','#6fd0c5'][Math.abs(Math.round(x*2))%3])}
+  sceneCommon(DR);
+}
+/* 預設與自訂大小共用的部分：病歷櫃、病歷架、抽號機、各診療區、積木、座位、叫號螢幕 */
+function sceneCommon(DR){
+  const CB=clinicB(cfg), DEF=CB.def;
   /* 病歷櫃 */
-  box(-13.35,-12.5,0,1.7,6.2,7.6,'#d9b77e','#c49a5c'); for(let y=0.35;y<1.6;y+=0.4) box(-13.38,-13.32,y,y+0.05,6.25,7.55,'#8a6a3e');
+  { const C0=rackOf(cfg,'cab'), dx=C0.x-CHART_SPOT.x, dz=C0.z-CHART_SPOT.z;
+    box(-13.35+dx,-12.5+dx,0,1.7,6.2+dz,7.6+dz,'#d9b77e','#c49a5c'); for(let y=0.35;y<1.6;y+=0.4) box(-13.38+dx,-13.32+dx,y,y+0.05,6.25+dz,7.55+dz,'#8a6a3e'); }
   { const E=rackOf(cfg,'exam'), D=rackOf(cfg,'doc');
     box(E.x-0.4,E.x+0.4,0,1.2,E.z-0.7,E.z-0.35,'#d9b77e','#c49a5c'); box(E.x-0.35,E.x+0.35,1.2,1.28,E.z-0.65,E.z-0.4,'#8a6a3e');   // 檢查區病歷架
     box(D.x-0.3,D.x+0.3,0,1.2,D.z-0.6,D.z-0.3,'#d9b77e','#c49a5c'); box(D.x-0.25,D.x+0.25,1.2,1.28,D.z-0.55,D.z-0.35,'#8a6a3e'); }  // 診間病歷架
   /* 抽號機 */
-  box(KIOSK.x-0.3,KIOSK.x+0.3,0,1.35,KIOSK.z-0.25,KIOSK.z+0.25,MAT.teal,'#1f2d3a');
+  box(DR.kiosk.x-0.3,DR.kiosk.x+0.3,0,1.35,DR.kiosk.z-0.25,DR.kiosk.z+0.25,MAT.teal,'#1f2d3a');
   /* 各診療區 */
   cfg.stations.forEach((s,i)=>{
    if(layOf(cfg,s.key).lobby) return;
@@ -1477,21 +1524,45 @@ function buildScene(){
     if(b.type==='wall') box(x0,x1,0,2.2,z0,z1,MAT.partition,'#e9edf0');
     else if(b.type==='cab') box(x0,x1,0,1.2,z0,z1,'#d9b77e','#c49a5c');
     else if(b.type==='pillar') box(x0,x1,0,2.8,z0,z1,MAT.stone,'#e8e1d5');
-    else if(b.type==='plant') plant(b.x,b.z,1.3); }
+    else if(b.type==='plant') plant(b.x,b.z,1.3);
+    else if(b.type==='wc'){ rectG(x0,x1,z0,z1,'#e3e9ee',0.012); box(x0,x1,0,2.2,z0,z0+0.12,MAT.wall,MAT.wallTrim); box(x0,x1,0,2.2,z1-0.12,z1,MAT.wall,MAT.wallTrim);
+      box(x0,x0+0.12,0,2.2,z0,z1,MAT.wall,MAT.wallTrim); box(x1-0.12,x1,0,2.2,z0,z1,MAT.wall,MAT.wallTrim); } }
   /* 洗手間 */
-  wallSegZ(14.55,14.7,-12.7,-7.2,2.2,MAT.wall,2.6,MAT.wallTrim); wallSegX(14.7,18.9,-7.35,-7.2,2.2,MAT.wall,2.6,MAT.wallTrim);
+  if(DEF){ wallSegZ(14.55,14.7,-12.7,-7.2,2.2,MAT.wall,2.6,MAT.wallTrim); wallSegX(14.7,18.9,-7.35,-7.2,2.2,MAT.wall,2.6,MAT.wallTrim); }
   /* 候診座位 */
   const n=seatCount(), SA=seatAll(cfg), sN=seatN(cfg);
   for(let i=0;i<n;i++){ const s=SA[i]; sofaSeat(s.x,s.z,i>=sN,s.n); }
   if(!Array.isArray(cfg.plan.seatAreas)) MAIN_ROWS.forEach(z=>{[-5.4,0.6].forEach(x=>box(x-0.28,x+0.28,0,0.5,z-0.28,z+0.28,MAT.woodDark,'#e9dcc4'))});   // 小茶几
   /* 叫號螢幕（掛在後牆上） */
-  box(-4.7,4.7,1.95,3.45,-12.75,-12.6,'#1d2733'); TEX.push({key:'board',x0:-4.55,x1:4.55,y0:2.05,y1:3.35,z:-12.59});
+  { const mx=DEF?0:(CB.x0+CB.x1)/2, hw=Math.min(4.7,(CB.x1-CB.x0)/2-0.5);
+    box(mx-hw,mx+hw,1.95,3.45,CB.z0,CB.z0+0.15,'#1d2733'); TEX.push({key:'board',x0:mx-hw+0.15,x1:mx+hw-0.15,y0:2.05,y1:3.35,z:CB.z0+0.16}); }
+  if(!DEF) return;
   /* 植栽與兒童角 */
   [[-18.4,11.6,1.6,1],[18.4,11.6,1.6,1],[-18.4,6.0,1.3],[11.9,11.7,1.3],[-12.4,-4.8,1.4],[9.9,-4.8,1.4],[-12.4,4.0,1.2],[9.9,4.0,1.2],[18.5,-4.6,1.5,1],[18.5,4.6,1.3],[-18.4,-0.8,1.4,1]].forEach(([x,z,h,b])=>plant(x,z,h,b));
   [[13.2,6.2,'#e0483f'],[13.7,6.4,'#5b8ff0'],[13.45,6.25,'#f2c14e'],[16.9,5.7,'#4fb35a'],[17.3,6.0,'#f2c14e']].forEach(([x,z,c],i)=>box(x-0.17,x+0.17,i===2?0.34:0,i===2?0.66:0.32,z-0.17,z+0.17,c));
 }
+/* 自訂大小的診所：矩形平台、四面牆（大門那一面留門）、地板；裝飾性的地毯、植栽、招牌牆省略 */
+function buildSceneCustom(B,DR){
+  const m=0.6, P=[[B.x0-m,B.z0-m],[B.x1+m,B.z0-m],[B.x1+m,B.z1+m],[B.x0-m,B.z1+m]];
+  for(let i=0;i<4;i++){ const [ax,az]=P[i],[bx,bz]=P[(i+1)%4], ex=bx-ax, ez=bz-az, l=Math.hypot(ex,ez); addFace(ground,[[ax,0,az],[bx,0,bz],[bx,-1.2,bz],[ax,-1.2,az]],[ez/l,0,-ex/l],'#cdb38a'); }
+  addFace(ground,P.map(([x,z])=>[x,0,z]),[0,1,0],MAT.floor);
+  { const a=DR.t, n=DR.n, q=(u,v)=>[DR.x+a[0]*u+n[0]*v, DR.z+a[1]*u+n[1]*v], p0=q(-1.4,0.1), p1=q(1.4,1.4); rectG(p0[0],p1[0],p0[1],p1[1],'#8f7a62',0.016); }   // 門口地墊
+  cfg.stations.forEach((s,i)=>{ if(!LAYOUT[s.key]) return; for(const RU of roomUnits(sim,i)){ const L=RU.L; rectGL(L,-L.len/2,L.len/2,L.back,L.lobby?-0.4:1.75,mix(s.color,'#ffffff',0.86)); } });
+  /* 外牆：每面牆，大門那一面挖一個 2.8 公尺的門洞 */
+  const t=0.3, H=1.6, gap=(lo,hi,c0)=>[[lo,c0-1.4],[c0+1.4,hi]];
+  const sideX=(z0,z1,side)=>{ const segs=DR.side===side?gap(B.x0-t,B.x1+t,DR.x):[[B.x0-t,B.x1+t]]; segs.forEach(([a,b])=>{ if(b-a>0.05) wallSegX(a,b,z0,z1,side==='back'?3.6:H,MAT.wall,2.6,MAT.wallTrim); }); };
+  const sideZ=(x0,x1,side)=>{ const segs=DR.side===side?gap(B.z0,B.z1,DR.z):[[B.z0,B.z1]]; segs.forEach(([a,b])=>{ if(b-a>0.05) wallSegZ(x0,x1,a,b,H,MAT.wall,2.4,MAT.wallTrim); }); };
+  sideX(B.z0-t,B.z0,'back'); sideX(B.z1,B.z1+t,'front'); sideZ(B.x0-t,B.x0,'left'); sideZ(B.x1,B.x1+t,'right');
+  { const q=(u,v)=>[DR.x+DR.t[0]*u+DR.n[0]*v, DR.z+DR.t[1]*u+DR.n[1]*v];   // 門柱
+    [-1.55,1.55].forEach(u=>{ const a=q(u-0.1,-0.2), b=q(u+0.1,0.2); box(a[0],b[0],0,2.9,a[1],b[1],MAT.tealDark); }); }
+  /* 櫃台＋藥局 */
+  const LR=layOf(cfg,'reg'), LP=layOf(cfg,'pha');
+  boxL(LR,-LR.len/2,LR.len/2,-0.38,0.38,0,1.05,MAT.woodDark,'#f7f4ee');
+  boxL(LP,-LP.len/2,LP.len/2,-0.38,0.38,0,1.05,MAT.woodDark,'#f7f4ee');
+  sceneCommon(DR);
+}
 function refreshScene(){
-  const key=cfg.stations.map((s,i)=>deskCount(sim,i)).join(',')+'|'+seatCount()+'|'+cfg.seats+'|'+JSON.stringify([cfg.plan.rooms,cfg.plan.racks,cfg.plan.blocks,cfg.plan.seatAreas]);
+  const key=cfg.stations.map((s,i)=>deskCount(sim,i)).join(',')+'|'+seatCount()+'|'+cfg.seats+'|'+JSON.stringify([cfg.plan.size,cfg.plan.door,cfg.plan.rooms,cfg.plan.racks,cfg.plan.blocks,cfg.plan.seatAreas]);
   if(key!==sceneKey){sceneKey=key;buildScene()}
 }
 
@@ -1928,8 +1999,9 @@ function draw(dt){
   }
   if(planMode&&cfg.plan.cells){   // 標準格的格線
     ctx.save(); ctx.strokeStyle='rgba(43,143,160,.35)'; ctx.lineWidth=1; ctx.setLineDash([3,4]); ctx.beginPath();
-    for(let i=0;i<=CELL_NX;i++){ const x=CELL_X0+i*CELL, a=proj(x,0,CELL_Z0), b=proj(x,0,CELL_Z0+CELL_NZ*CELL); ctx.moveTo(a[0],a[1]); ctx.lineTo(b[0],b[1]); }
-    for(let j=0;j<=CELL_NZ;j++){ const z=CELL_Z0+j*CELL, a=proj(CELL_X0,0,z), b=proj(CELL_X0+CELL_NX*CELL,0,z); ctx.moveTo(a[0],a[1]); ctx.lineTo(b[0],b[1]); }
+    const CD=cellDims(cfg);
+    for(let i=0;i<=CD.nx;i++){ const x=CELL_X0+i*CELL, a=proj(x,0,CELL_Z0), b=proj(x,0,CELL_Z0+CD.nz*CELL); ctx.moveTo(a[0],a[1]); ctx.lineTo(b[0],b[1]); }
+    for(let j=0;j<=CD.nz;j++){ const z=CELL_Z0+j*CELL, a=proj(CELL_X0,0,z), b=proj(CELL_X0+CD.nx*CELL,0,z); ctx.moveTo(a[0],a[1]); ctx.lineTo(b[0],b[1]); }
     ctx.stroke(); ctx.restore(); }
   if(planMode){   // 規劃模式：房間與積木的外框（選取＝橘色、有問題＝紅色）、門的方向
     const outline=(B,col,lw,dash)=>{ const P=groundPoly(B); ctx.save(); ctx.strokeStyle=col; ctx.lineWidth=lw; ctx.setLineDash(dash||[]); ctx.beginPath(); P.forEach((q,i)=>i?ctx.lineTo(q[0],q[1]):ctx.moveTo(q[0],q[1])); ctx.closePath(); ctx.stroke(); ctx.restore(); };
@@ -1941,7 +2013,7 @@ function draw(dt){
       outline(areaBox(a),sel?'#ff8a3d':bad?'#e0483f':'rgba(255,255,255,.55)',sel||bad?3:1.2,sel||bad?[]:[3,4]); });
     (cfg.plan.blocks||[]).forEach(b=>{ const sel=planSel&&planSel.block===b.id, bad=planIssues.bad.has(b.id), B=blockBox(b), m=0.06;
       outline([B[0]-m,B[1]+m,B[2]-m,B[3]+m],sel?'#ff8a3d':bad?'#e0483f':'rgba(255,255,255,.6)',sel||bad?3:1.2,sel||bad?[]:[4,3]); });
-    ['exam','doc'].forEach(k=>{ const r=rackOf(cfg,k), sel=planSel&&planSel.rack===k, bad=planIssues.bad.has('rack:'+k); if(!sel&&!bad) return;
+    ['exam','doc','cab'].forEach(k=>{ const r=rackOf(cfg,k), sel=planSel&&planSel.rack===k, bad=planIssues.bad.has('rack:'+k); if(!sel&&!bad) return;
       outline([r.x-0.5,r.x+0.5,r.z-0.8,r.z-0.2],sel?'#ff8a3d':'#e0483f',3); });
   }
   // 標籤：平常只顯示名稱＋狀態小燈；滑鼠移到名稱上才顯示等候資訊
@@ -1965,20 +2037,23 @@ function draw(dt){
   });
   cfg.stations.forEach(s=>{ if(!MULTI_KEYS.includes(s.key)) return; const R=roomList(cfg,s.key); if(R.length<2) return;   // 第 2 間以後的名稱
     R.forEach((r,ri)=>{ if(!ri) return; const L=frameOfRoom(s.key,r), [x,z]=fw(L,0,L.back+1.2); Lb(x,3.1,z,(sx,sy)=>pill(sx,sy,`${s.icon} ${s.name} ${ri+1}`,s.color)); }); });
-  Lb(DOOR.x,3.9,13.2,(x,y)=>{ if(label(x,y,'出入口','ENTRANCE · EXIT','#2f8f8a'))
+  const DRl=doorOf(cfg), CBl=clinicB(cfg);
+  Lb(DRl.x-DRl.n[0]*0.6,3.9,DRl.z-DRl.n[1]*0.6,(x,y)=>{ if(label(x,y,'出入口','ENTRANCE · EXIT','#2f8f8a'))
     tip={x,y,title:'🚪 出入口',color:'#2f8f8a',lines:[[sim.t<cfg.session?`每小時約 ${cfg.rate} 人抵達`:'已停止掛號','#3fb0a8'],[`院內 ${sim.active.length} 人 · 已離院 ${sim.done.length} 人`,'#9aa6ae']]}; });
-  Lb(KIOSK.x,1.9,KIOSK.z,(x,y)=>pill(x,y,'🎫 抽號機','#e0a21f'));
-  Lb(CHART_SPOT.x+0.9,2.1,6.9,(x,y)=>pill(x,y,`📁 病歷櫃${(()=>{const n=sim.active.filter(p=>p.chartAt==='regOut').length;return n?`（待送 ${n}）`:''})()}`,'#c49a5c'));
+  Lb(DRl.kiosk.x,1.9,DRl.kiosk.z,(x,y)=>pill(x,y,'🎫 抽號機','#e0a21f'));
+  Lb(rackOf(cfg,'cab').x+0.9,2.1,rackOf(cfg,'cab').z,(x,y)=>pill(x,y,`📁 病歷櫃${(()=>{const n=sim.active.filter(p=>p.chartAt==='regOut').length;return n?`（待送 ${n}）`:''})()}`,'#c49a5c'));
   Lb(rackOf(cfg,'exam').x,1.8,rackOf(cfg,'exam').z-0.5,(x,y)=>pill(x,y,`📁 檢查區病歷架 ${sim.active.filter(p=>p.chartAt==='rack').length}`,'#c49a5c'));
   Lb(rackOf(cfg,'doc').x,1.8,rackOf(cfg,'doc').z-0.45,(x,y)=>pill(x,y,`📁 診間病歷架 ${sim.active.filter(p=>p.chartAt==='docRack').length}`,'#c49a5c'));
-  Lb(16.7,2.6,-10,(x,y)=>pill(x,y,'🚻 洗手間','#8a99a6'));
-  Lb(-11.9,2.3,-3.0,(x,y)=>pill(x,y,'👩‍⚕️ 護理站','#ff7eb0'));
-  Lb(15.5,1.2,6.4,(x,y)=>pill(x,y,'🧸 兒童角','#4fb35a'));
+  if(CBl.def){ Lb(16.7,2.6,-10,(x,y)=>pill(x,y,'🚻 洗手間','#8a99a6'));
+    Lb(-11.9,2.3,-3.0,(x,y)=>pill(x,y,'👩‍⚕️ 護理站','#ff7eb0'));
+    Lb(15.5,1.2,6.4,(x,y)=>pill(x,y,'🧸 兒童角','#4fb35a')); }
+  (cfg.plan.blocks||[]).forEach(b=>{ if(b.type==='wc') Lb(b.x,2.6,b.z,(x,y)=>pill(x,y,'🚻 洗手間','#8a99a6')); });
   if(sim.phoneQ.length){ const [rx,rz]=fw(layOf(cfg,'reg'),0,-1.0), bounce=Math.abs(Math.sin(performance.now()/120))*4;
     Lb(rx,2.9,rz,(x,y)=>pill(x,y-bounce,`📞 電話響了 ${sim.phoneQ.length} 通`,'#e0483f')); }
   const a=sim.areaCount(), full=a.standing>0, dl=sim.dilCount();
   const acol=full?'#e0483f':a.seated>cfg.seats*0.85?'#e8962a':'#2fa86c';
-  Lb(-1.0,0,4.4,(x,y)=>{
+  let wx=-1.0, wz=4.4; if(Array.isArray(cfg.plan.seatAreas)&&seatN(cfg)){ const SA=seatAll(cfg).slice(0,seatN(cfg)); wx=SA.reduce((a,q)=>a+q.x,0)/SA.length; wz=Math.max(...SA.map(q=>q.z))+1.2; }
+  Lb(wx,0,wz,(x,y)=>{
     if(label(x,y+14,'候診區','WAITING AREA','#4f8f8a'))
       tip={x,y:y+14,title:'🪑 候診區',color:'#4f8f8a',lines:[[`坐著 ${a.seated} / ${cfg.seats} 座`,acol],[`散瞳等藥效中 ${dl} 人`,'#2fa8a0'],[`站著等 ${a.standing} 人`,full?'#e0483f':'#9aa6ae']]};
     const r=label.last; ctx.fillStyle=acol; ctx.strokeStyle='#fff'; ctx.lineWidth=2; ctx.beginPath(); ctx.arc(r.x1-3,r.y0+3,5,0,7); ctx.fill(); ctx.stroke();
@@ -2020,7 +2095,7 @@ function planHit(X,Y){
   for(const it of planPeople){ const d=Math.hypot(X-it.x,Y-(it.y-it.u*2.5)); if(d<Math.max(28,it.u*3.5)&&d<bd){bd=d;best=it} }
   if(best) return {w:best.staff.n||best.staff.a};
   const [gx,gz]=groundAt(X,Y);
-  for(const k of ['exam','doc']){ const r=rackOf(cfg,k), q=proj(r.x,0.6,r.z-0.5); if(Math.hypot(X-q[0],Y-q[1])<26) return {rack:k}; }
+  for(const k of ['exam','doc','cab']){ const r=rackOf(cfg,k), q=k==='cab'?proj(r.x+0.9,0.8,r.z):proj(r.x,0.6,r.z-0.5); if(Math.hypot(X-q[0],Y-q[1])<26) return {rack:k}; }
   const bl=cfg.plan.blocks||[];
   for(let i=bl.length-1;i>=0;i--){ const b=bl[i], B=blockBox(b), m=0.35;   // 細的牆也好點：四周多 0.35 公尺
     if(inPoly(X,Y,groundPoly([B[0]-m,B[1]+m,B[2]-m,B[3]+m]))) return {block:b.id,grab:[b.x-gx,b.z-gz]}; }
@@ -2043,11 +2118,11 @@ cv.addEventListener('pointerdown',e=>{ if(!planMode||e.button===2||e.shiftKey) r
   planDrag={...h,id:e.pointerId,x0:e.clientX,y0:e.clientY,moved:false}; e.stopImmediatePropagation(); try{cv.setPointerCapture(e.pointerId)}catch(_){} cv.classList.add('drag'); });
 cv.addEventListener('pointermove',e=>{ if(!planDrag||e.pointerId!==planDrag.id) return; e.stopImmediatePropagation();
   if(!planDrag.moved&&Math.hypot(e.clientX-planDrag.x0,e.clientY-planDrag.y0)<5) return; planDrag.moved=true;
-  const [x,z]=groundAt(e.clientX,e.clientY), cx=v=>Math.max(-19.2,Math.min(19.2,v)), cz=v=>Math.max(-12.7,Math.min(12.7,v));
+  const CB=clinicB(cfg), [x,z]=groundAt(e.clientX,e.clientY), cx=v=>Math.max(CB.x0,Math.min(CB.x1,v)), cz=v=>Math.max(CB.z0+0.05,Math.min(CB.z1-0.05,v));
   if(planDrag.w) planSetPos(planDrag.w,x,z);
   else if(planDrag.rack){ cfg.plan.racks[planDrag.rack]={x:+cx(x).toFixed(2),z:+cz(z).toFixed(2)}; }
   else if(planDrag.room){ const X=cx(x+planDrag.grab[0]), Z=cz(z+planDrag.grab[1]), cell=cfg.plan.cells&&CELL_KEYS.includes(planDrag.room);
-    setRoom(planDrag.room,planDrag.idx||0,cell?{x:Math.min(CELL_X0+(CELL_NX-0.5)*CELL,cellC(X,CELL_X0)),z:Math.min(CELL_Z0+(CELL_NZ-0.5)*CELL,cellC(Z,CELL_Z0))}:{x:snapQ(X),z:snapQ(Z)}); }
+    setRoom(planDrag.room,planDrag.idx||0,cell?{x:Math.min(CELL_X0+(cellDims(cfg).nx-0.5)*CELL,cellC(X,CELL_X0)),z:Math.min(CELL_Z0+(cellDims(cfg).nz-0.5)*CELL,cellC(Z,CELL_Z0))}:{x:snapQ(X),z:snapQ(Z)}); }
   else if(planDrag.seat) setSeat(planDrag.seat,{x:snapQ(cx(x+planDrag.grab[0])),z:snapQ(cz(z+planDrag.grab[1]))});
   else if(planDrag.block){ const L=cfg.plan.blocks, i=L.findIndex(b=>b.id===planDrag.block); if(i>=0) L[i]={...L[i],x:snapQ(cx(x+planDrag.grab[0])),z:snapQ(cz(z+planDrag.grab[1]))}; } });
 const planUp=e=>{ if(!planDrag||e.pointerId!==planDrag.id) return; e.stopImmediatePropagation();
@@ -2115,13 +2190,14 @@ cv.addEventListener('wheel',e=>{e.preventDefault();cam.dist=Math.min(100,Math.ma
 function pan(dx,dy){
   const k=cam.dist/FOC, f=dy*k/Math.max(0.45,spt);
   cam.tx+=-dx*k*cyw+f*(-syw); cam.tz+=dx*k*syw+f*(-cyw);
-  cam.tx=Math.max(-22,Math.min(22,cam.tx)); cam.tz=Math.max(-16,Math.min(16,cam.tz));
+  const CB=clinicB(cfg); cam.tx=Math.max(Math.min(-22,CB.x0-3),Math.min(Math.max(22,CB.x1+3),cam.tx)); cam.tz=Math.max(Math.min(-16,CB.z0-3),Math.min(Math.max(16,CB.z1+3),cam.tz));
 }
 let camAnim=null;
 function flyTo(t){camAnim={from:{...cam},to:t,k:0}}
 function camStep(dt){ if(!camAnim) return; camAnim.k=Math.min(1,camAnim.k+dt*2.2); const e=1-Math.pow(1-camAnim.k,3);
   for(const key in camAnim.to) cam[key]=camAnim.from[key]+(camAnim.to[key]-camAnim.from[key])*e; if(camAnim.k>=1)camAnim=null }
-document.getElementById('birdBtn').onclick=()=>flyTo({tx:0,tz:0,yaw:Math.round(cam.yaw/(2*Math.PI))*2*Math.PI,pitch:1.48,dist:52});
+document.getElementById('birdBtn').onclick=()=>{ const v=clinicView(cfg), B=clinicB(cfg), k=B.def?1:v.dist/(isMobile()?CAM_MOB:CAM_DESK).dist;
+  flyTo({tx:B.def?0:v.tx,tz:B.def?0:v.tz-0.3,yaw:Math.round(cam.yaw/(2*Math.PI))*2*Math.PI,pitch:1.48,dist:52*k}); };
 document.getElementById('resetCamBtn').onclick=()=>flyTo({...camHome(),yaw:Math.round(cam.yaw/(2*Math.PI))*2*Math.PI});
 const sideToggle=document.getElementById('sideToggle');
 function syncSide(){document.body.classList.toggle('sideClosed',!sideOpen);sideToggle.textContent=isMobile()?(sideOpen?'✕ 收起':'⚙ 參數'):(sideOpen?'›':'‹ 參數')}
@@ -2351,7 +2427,8 @@ document.querySelectorAll('.tabs button').forEach(b=>b.onclick=()=>{
 function setPlaying(v){ playing=v; playBtn.textContent=playing?'⏸ 暫停':'▶ 播放'; }
 function enterPlan(){
   planMode=true; closeModal(); restart(false); setPlaying(false);
-  flyTo({tx:-3,tz:-1,yaw:Math.round(cam.yaw/(2*Math.PI))*2*Math.PI,pitch:1.5,dist:isMobile()?50:44});
+  { const B=clinicB(cfg), v=clinicView(cfg), k=B.def?1:v.dist/(isMobile()?CAM_MOB:CAM_DESK).dist;
+    flyTo({tx:B.def?-3:v.tx,tz:B.def?-1:v.tz-0.3,yaw:Math.round(cam.yaw/(2*Math.PI))*2*Math.PI,pitch:1.5,dist:(isMobile()?50:44)*k}); }
   say('流程規劃：模擬已暫停，直接拖曳人員到他的待命位置。'); renderPlan();
 }
 function exitPlan(play){
@@ -2464,13 +2541,43 @@ function selPanelHTML(){
   if(S.block){ const b=(cfg.plan.blocks||[]).find(x=>x.id===S.block); if(!b) return ''; const T=BLOCK_TYPES[b.type];
     return `<div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap"><b>${T.icon} ${T.name}</b><span style="margin-left:auto;display:flex;gap:4px">${btn('selRot','⟳ 旋轉')}${btn('selDel','🗑 刪除','color:var(--bad)')}</span></div>
       ${T.wMax>T.wMin?sl('selW',b.type==='wall'?'長度':'寬度',T.wMin,T.wMax,0.25,b.w):''}${T.dMax>T.dMin?sl('selD','深度',T.dMin,T.dMax,0.1,b.d):''}`; }
-  if(S.rack){ return `<div style="display:flex;align-items:center;gap:6px"><b>📁 ${S.rack==='exam'?'檢查區病歷架':'診間病歷架'}</b><span style="margin-left:auto">${cfg.plan.racks[S.rack]?btn('selReset','↺ 預設'):''}</span></div>`; }
+  if(S.rack){ return `<div style="display:flex;align-items:center;gap:6px"><b>📁 ${S.rack==='exam'?'檢查區病歷架':S.rack==='doc'?'診間病歷架':'病歷櫃（櫃台旁）'}</b><span style="margin-left:auto">${cfg.plan.racks[S.rack]?btn('selReset','↺ 預設'):''}</span></div>`; }
   return '';
 }
+function sizeHTML(){
+  const B=clinicB(cfg), D=doorOf(cfg), S=cfg.plan.size, W=B.x1-B.x0, Dp=B.z1-B.z0;
+  if(!S) return `<div style="padding:8px;border-radius:12px;background:#f7f3ec;margin-bottom:8px">
+      <div style="font-size:12.5px;font-weight:700">🏥 診所大小：原始平面（約 ${(W/4.5).toFixed(1)} × ${(Dp/4.5).toFixed(1)} 格，${W.toFixed(1)} × ${Dp.toFixed(1)} 公尺）</div>
+      <button class="btn" id="sizeOn" style="padding:5px 10px;font-size:12px;margin-top:4px">📐 自訂長寬格數與大門位置</button></div>`;
+  const doorLen=D.side==='left'||D.side==='right'?Dp:W, at=(cfg.plan.door||{at:22.2}).at;
+  return `<div style="padding:8px;border-radius:12px;background:#f7f3ec;margin-bottom:8px">
+    <div style="font-size:12.5px;font-weight:700">🏥 診所大小：寬 ${S.nx} 格 × 深 ${S.nz} 格（${W.toFixed(1)} × ${Dp.toFixed(1)} 公尺，每格 4.5 公尺）</div>
+    <div class="row"><label>寬（左右）</label><input type="range" id="sizeNx" min="4" max="14" step="1" value="${S.nx}"><output>${S.nx} 格</output></div>
+    <div class="row"><label>深（前後）</label><input type="range" id="sizeNz" min="3" max="10" step="1" value="${S.nz}"><output>${S.nz} 格</output></div>
+    <div class="row"><label>大門在</label><div style="grid-column:2/4">${seg('doorSide',[['front','前面'],['back','後面'],['left','左邊'],['right','右邊']],D.side)}</div></div>
+    <div class="row"><label>大門位置</label><input type="range" id="doorAt" min="2.5" max="${(doorLen-2.5).toFixed(1)}" step="0.5" value="${Math.max(2.5,Math.min(doorLen-2.5,at))}"><output>${Math.max(2.5,Math.min(doorLen-2.5,at)).toFixed(1)} m</output></div>
+    <div class="hint">外框以外的東西會標紅框；招牌牆、地毯等裝飾性擺設在自訂大小時省略，洗手間變成可拖曳的積木。</div>
+    <button class="btn" id="sizeOff" style="padding:5px 10px;font-size:12px">回到原始平面</button></div>`;
+}
+function bindSize(el){
+  const on=(id,f)=>{ const x=el.querySelector('#'+id); if(x) x.onclick=f; };
+  on('sizeOn',()=>{ ownSeats();   // 座位、洗手間變成可以移動的積木
+    if(!(cfg.plan.blocks||[]).some(b=>b.type==='wc')){ if(!cfg.plan.blocks) cfg.plan.blocks=[]; cfg.plan.blocks.push({id:'wc'+Date.now().toString(36),type:'wc',x:16.875,z:-9.975,w:4.65,d:5.55,rot:0}); }
+    cfg.plan.size={nx:9,nz:6}; cfg.plan.door={side:'front',at:22.2}; sizeChanged('已改成自訂大小（9 × 6 格），可以調整長寬格數和大門位置。'); });
+  on('sizeOff',()=>{ cfg.plan.size=null; cfg.plan.door=null; sizeChanged('已回到原始平面。'); });
+  const sl=(id,f,u)=>{ const x=el.querySelector('#'+id); if(!x) return; x.oninput=()=>{ x.nextElementSibling.textContent=x.value+u; }; x.onchange=()=>{ f(+x.value); sizeChanged(); }; };
+  sl('sizeNx',v=>{ cfg.plan.size={...cfg.plan.size,nx:v}; },' 格'); sl('sizeNz',v=>{ cfg.plan.size={...cfg.plan.size,nz:v}; },' 格');
+  sl('doorAt',v=>{ cfg.plan.door={...(cfg.plan.door||{side:'front'}),at:v}; },' m');
+  const sg=el.querySelector('#doorSide'); if(sg) sg.onclick=e=>{ const v=e.target.dataset.v; if(!v) return; const B=clinicB(cfg), L=v==='left'||v==='right'?B.z1-B.z0:B.x1-B.x0;
+    cfg.plan.door={side:v,at:L/2}; sizeChanged(); };
+}
+function sizeChanged(msg){ layoutChanged(); const v=clinicView(cfg), B=clinicB(cfg), k=B.def?1:v.dist/(isMobile()?CAM_MOB:CAM_DESK).dist;
+  flyTo({tx:B.def?-3:v.tx,tz:B.def?-1:v.tz-0.3,yaw:Math.round(cam.yaw/(2*Math.PI))*2*Math.PI,pitch:1.5,dist:(isMobile()?50:44)*k}); if(msg) say(msg); }
 function roomsHTML(){
   planIssues=planCheck(cfg); const I=planIssues, custom=Object.keys(cfg.plan.rooms).length||Object.keys(cfg.plan.racks).length||(cfg.plan.blocks||[]).length||Array.isArray(cfg.plan.seatAreas);
   return `<div class="sec">🧱 平面格局（積木）</div><div class="card">
-    <div class="hint" style="margin-top:0">房間、掛號櫃台、藥局、座位區、病歷架、積木都可以在平面圖上<b>按住拖曳</b>（對齊 25 公分格線）。選取後按 <b>R</b> 旋轉、<b>Delete</b> 刪除。<b>各站位置數、候診座位數由平面圖決定</b>。</div>
+    ${sizeHTML()}
+    <div class="hint" style="margin-top:0">房間、掛號櫃台、藥局、座位區、病歷櫃、病歷架、積木都可以在平面圖上<b>按住拖曳</b>（對齊 25 公分格線）。選取後按 <b>R</b> 旋轉、<b>Delete</b> 刪除。<b>各站位置數、候診座位數由平面圖決定</b>。</div>
     <div style="display:flex;flex-wrap:wrap;gap:6px;margin:6px 0 2px"><button class="btn" id="addSeats" style="padding:6px 10px;font-size:12.5px">＋ 🪑 座位區</button>${Object.entries(BLOCK_TYPES).map(([k,T])=>`<button class="btn" data-addblk="${k}" style="padding:6px 10px;font-size:12.5px">＋ ${T.icon} ${T.name}</button>`).join('')}</div>
     ${cfg.plan.cells?`<div style="margin-top:8px;padding:8px;border-radius:12px;background:#f3f7f8">
         <div style="font-size:12.5px;font-weight:700;margin-bottom:4px">🔲 標準格（每格 ${CELL}×${CELL} 公尺）</div>
@@ -2485,7 +2592,7 @@ function roomsHTML(){
   </div>`;
 }
 function bindRooms(el){
-  el.querySelectorAll('[data-addblk]').forEach(b=>b.onclick=()=>planAddBlock(b.dataset.addblk));
+  el.querySelectorAll('[data-addblk]').forEach(b=>b.onclick=()=>planAddBlock(b.dataset.addblk)); bindSize(el);
   const on=(id,f)=>{ const x=el.querySelector('#'+id); if(x) x.onclick=f; };
   on('selRot',planRotate); on('selDel',planDelete);
   on('selReset',()=>{ const S=planSel; if(S.room){ delete cfg.plan.rooms[S.room]; planSel={room:S.room,idx:0}; } if(S.rack) delete cfg.plan.racks[S.rack]; layoutChanged(); });
@@ -2497,7 +2604,7 @@ function bindRooms(el){
   if(S.seat){ [['selCols','cols',' 張'],['selRows','rows',' 排']].forEach(([id,f,u])=>{ const x=el.querySelector('#'+id); if(!x) return;
     x.oninput=()=>{ x.nextElementSibling.textContent=x.value+u; setSeat(S.seat,{[f]:+x.value}); }; x.onchange=layoutChanged; }); }
   if(S.block){ const upd=(f,v)=>{ const L=cfg.plan.blocks, i=L.findIndex(b=>b.id===S.block); if(i>=0) L[i]={...L[i],[f]:v}; }; slide('selW',v=>upd('w',v)); slide('selD',v=>upd('d',v)); }
-  const rb=el.querySelector('#roomsReset'); if(rb) rb.onclick=()=>{ if(!confirm('房間、櫃台、座位區、病歷架和自己加的積木全部回到預設？（各站人數、座位數會保留目前的數字）'))return; cfg.plan.rooms={}; cfg.plan.racks={}; cfg.plan.blocks=[]; cfg.plan.seatAreas=null; cfg.plan.cells=false; planSel=null; layoutChanged(); };
+  const rb=el.querySelector('#roomsReset'); if(rb) rb.onclick=()=>{ if(!confirm('房間、櫃台、座位區、病歷架和自己加的積木全部回到預設？（各站人數、座位數會保留目前的數字）'))return; cfg.plan.rooms={}; cfg.plan.racks={}; cfg.plan.blocks=[]; cfg.plan.seatAreas=null; cfg.plan.cells=false; cfg.plan.size=null; cfg.plan.door=null; planSel=null; layoutChanged(); };
   const as=el.querySelector('#addSeats'); if(as) as.onclick=planAddSeats;
   el.querySelectorAll('[data-addcell]').forEach(b=>b.onclick=()=>planAddRoom(b.dataset.addcell));
   on('cellsOn',()=>planToggleCells(true)); on('cellsOff',()=>planToggleCells(false));
@@ -2545,15 +2652,16 @@ async function runCompare(){
 /* 小平面圖（俯視縮圖） */
 function planThumb(c,W=240,H=164){
   const cv2=document.createElement('canvas'), k=2; cv2.width=W*k; cv2.height=H*k; const g=cv2.getContext('2d'); g.scale(k,k);
-  const sx=W/40, sz=H/27, X=x=>(x+20)*sx, Z=z=>(z+13.5)*sz;
+  const CB=clinicB(c), DR=doorOf(c), gx0=Math.min(-19.8,CB.x0-0.6), gz0=Math.min(-13.2,CB.z0-0.6), gw=Math.max(39.6,CB.x1-CB.x0+1.2), gd=Math.max(26.4,CB.z1-CB.z0+1.2);
+  const sc=Math.min(W/gw,H/gd), sx=sc, sz=sc, X=x=>(x-gx0)*sc+(W-gw*sc)/2, Z=z=>(z-gz0)*sc+(H-gd*sc)/2;
   const rect=(B,fill,stroke)=>{ g.fillStyle=fill; g.fillRect(X(B[0]),Z(B[2]),(B[1]-B[0])*sx,(B[3]-B[2])*sz); if(stroke){ g.strokeStyle=stroke; g.lineWidth=1; g.strokeRect(X(B[0]),Z(B[2]),(B[1]-B[0])*sx,(B[3]-B[2])*sz); } };
-  rect([-19.5,19.5,-12.9,12.9],'#efe8dc','#c9a57a'); rect([-19.2,19.2,5,12.7],'#e6d3b5');
-  g.fillStyle='#2f8f8a'; g.fillRect(X(DOOR.x-1.4),Z(12.7),2.8*sx,3);
+  rect([CB.x0-0.3,CB.x1+0.3,CB.z0-0.3,CB.z1+0.3],'#efe8dc','#c9a57a'); if(CB.def) rect([-19.2,19.2,5,12.7],'#e6d3b5');
+  g.fillStyle='#2f8f8a'; g.fillRect(X(DR.x)-(DR.n[0]?2:1.4*sx),Z(DR.z)-(DR.n[1]?2:1.4*sz),DR.n[0]?4:2.8*sx,DR.n[1]?4:2.8*sz);
   c.stations.forEach((st,i)=>{ if(!LAYOUT[st.key]) return; roomList(c,st.key).forEach(r=>{ const L=frameOfRoom(st.key,r), B=frameBox(L,...frameAll(L));
     rect(B,mix(st.color,'#ffffff',L.lobby?0.55:0.6),st.color); }); });
   seatAll(c).slice(0,seatN(c)).forEach(q=>{ g.fillStyle='#6f9f98'; g.fillRect(X(q.x)-1.6,Z(q.z)-1.4,3.2,2.8); });
   (c.plan.blocks||[]).forEach(b=>rect(blockBox(b),b.type==='plant'?'#76c46d':b.type==='cab'?'#c49a5c':'#8a99a6'));
-  ['exam','doc'].forEach(k2=>{ const q=rackOf(c,k2); g.fillStyle='#8a6a3e'; g.fillRect(X(q.x)-2,Z(q.z-0.5)-2,4,4); });
+  ['exam','doc','cab'].forEach(k2=>{ const q=rackOf(c,k2); g.fillStyle='#8a6a3e'; g.fillRect(X(k2==='cab'?q.x+0.9:q.x)-2,Z(k2==='cab'?q.z:q.z-0.5)-2,4,4); });
   return cv2.toDataURL();
 }
 function showCompare(res,nSeeds){
